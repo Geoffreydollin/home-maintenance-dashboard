@@ -178,12 +178,29 @@ function renderDashboard(main) {
 
 function renderUpcoming(main) {
   document.getElementById("view-title").textContent = "Upcoming (30+ days)";
-  const upcoming = activeDated()
-    .filter((t) => dueInfo(t).days > 30)
-    .sort(sortByDueThenPriority);
-  main.appendChild(sectionHead("Upcoming (more than 30 days out)", upcoming.length));
-  if (upcoming.length) main.appendChild(cardList(upcoming));
-  else main.appendChild(el(`<div class="empty-note">Nothing scheduled beyond 30 days.</div>`));
+  const upcoming = activeDated().filter((t) => dueInfo(t).days > 30);
+
+  // Split the 30+ day horizon into planning windows.
+  const buckets = [
+    { label: "Due in 31–60 days", test: (d) => d > 30 && d <= 60 },
+    { label: "Due in 61–90 days", test: (d) => d > 60 && d <= 90 },
+    { label: "Due in 90+ days",   test: (d) => d > 90 },
+  ];
+
+  if (!upcoming.length) {
+    main.appendChild(sectionHead("Upcoming (more than 30 days out)", 0));
+    main.appendChild(el(`<div class="empty-note">Nothing scheduled beyond 30 days.</div>`));
+    return;
+  }
+
+  for (const b of buckets) {
+    const items = upcoming
+      .filter((t) => b.test(dueInfo(t).days))
+      .sort(sortByDueThenPriority);
+    main.appendChild(sectionHead(b.label, items.length));
+    if (items.length) main.appendChild(cardList(items));
+    else main.appendChild(el(`<div class="empty-note">Nothing in this window.</div>`));
+  }
 }
 
 function renderHistory(main) {
