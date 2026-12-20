@@ -223,6 +223,9 @@ body {
 
 .cat { color: var(--text-faint); font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
 
+.time { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: var(--fs-meta); font-weight: 700; white-space: nowrap; }
+.time-ico { flex: 0 0 auto; opacity: 0.85; }
+
 /* Badges */
 .badge {
   font-size: var(--fs-badge);

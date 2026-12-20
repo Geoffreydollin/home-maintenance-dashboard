@@ -113,6 +113,19 @@ function badges(task) {
   return html;
 }
 
+// Small clock glyph (inline SVG so it doesn't depend on an emoji font being
+// installed on the Pi's minimal image).
+const CLOCK_SVG =
+  '<svg class="time-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
+  'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/>' +
+  '<path d="M12 7.5v4.8l3 1.8"/></svg>';
+
+function timeChip(task) {
+  if (!task.time_estimate) return "";
+  return `<span class="time" title="Estimated time">${CLOCK_SVG}${esc(task.time_estimate)}</span>`;
+}
+
 /* ---- Task card ---------------------------------------------------------- */
 function taskCard(task) {
   const info = dueInfo(task);
@@ -123,6 +136,7 @@ function taskCard(task) {
         <div class="card-title">${esc(task.name)}</div>
         <div class="card-meta">
           <span class="due ${info.cls}">${overdue ? "OVERDUE · " : ""}${esc(info.label)}</span>
+          ${timeChip(task)}
           <span class="cat">${esc(task.category)}</span>
           ${badges(task)}
         </div>
@@ -324,6 +338,7 @@ function openDetail(taskId) {
     <div class="detail-desc">${esc(task.description)}</div>
     <div class="detail-row"><span class="label">Category</span><span>${esc(task.category)}</span></div>
     <div class="detail-row"><span class="label">Frequency</span><span>${esc(FREQ_LABEL[task.frequency] || task.frequency)}</span></div>
+    ${task.time_estimate ? `<div class="detail-row"><span class="label">Time estimate</span><span>${esc(task.time_estimate)}</span></div>` : ""}
     <div class="detail-row"><span class="label">Next due</span><span class="due ${info.cls}">${task.next_due ? esc(fmtDate(task.next_due)) + " · " : ""}${esc(info.label)}</span></div>
     <div class="detail-row"><span class="label">Last done</span><span>${done ? esc(fmtDateTime(done)) : "Never recorded"}</span></div>
     <div class="detail-actions" id="detail-actions"></div>`;
