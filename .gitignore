@@ -5,6 +5,10 @@
 data/tasks.json
 data/.tmp-*
 
+# --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---
+deploy/backup.conf
+home-dashboard-backups/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

@@ -185,7 +185,7 @@ function renderHistory(main) {
     main.appendChild(el(`<div class="empty-note">No tasks completed yet.</div>`));
     return;
   }
-  const wrap = el(`<div class="cards"></div>`);
+  const wrap = el(`<div class="cards loglist"></div>`);
   for (const h of entries) {
     wrap.appendChild(el(`
       <div class="log-row">
@@ -355,12 +355,15 @@ function render() {
   main.scrollTop = 0;
   document.querySelectorAll(".navbtn").forEach((b) =>
     b.classList.toggle("active", b.dataset.view === state.view));
+  // Centre content and cap line length on very wide screens.
+  const wrap = el(`<div class="view-wrap"></div>`);
+  main.appendChild(wrap);
   ({
     dashboard: renderDashboard,
     upcoming: renderUpcoming,
     history: renderHistory,
     settings: renderSettings,
-  }[state.view] || renderDashboard)(main);
+  }[state.view] || renderDashboard)(wrap);
 }
 async function refresh() {
   await loadState();

@@ -54,7 +54,7 @@ fi
 # 3. systemd services
 # --------------------------------------------------------------------------- #
 echo "==> Installing systemd services..."
-chmod +x "$APPDIR/deploy/start-kiosk.sh"
+chmod +x "$APPDIR/deploy/start-kiosk.sh" "$APPDIR/deploy/backup.sh"
 
 install_unit() {
   local src="$1" dest="/etc/systemd/system/$1"
@@ -65,10 +65,27 @@ install_unit() {
 }
 install_unit "home-dashboard.service"
 install_unit "home-dashboard-kiosk.service"
+install_unit "home-dashboard-backup.service"
+install_unit "home-dashboard-backup.timer"
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now home-dashboard.service
 sudo systemctl enable home-dashboard-kiosk.service
+sudo systemctl enable --now home-dashboard-backup.timer
+
+# --------------------------------------------------------------------------- #
+# 4. Keep the screen awake (disable console blanking)
+# --------------------------------------------------------------------------- #
+echo "==> Disabling screen blanking so the kiosk never goes dark..."
+CMDLINE="/boot/firmware/cmdline.txt"
+[ -f "$CMDLINE" ] || CMDLINE="/boot/cmdline.txt"   # pre-Bookworm path fallback
+if [ -f "$CMDLINE" ] && ! grep -q "consoleblank=0" "$CMDLINE"; then
+  # cmdline.txt must stay a single line: append to the end of it.
+  sudo sed -i '1 s/$/ consoleblank=0/' "$CMDLINE"
+  echo "    added consoleblank=0 to $CMDLINE (takes effect after reboot)"
+else
+  echo "    console blanking already disabled (or cmdline.txt not found)"
+fi
 
 # Make sure the Pi boots to a console (not the desktop) so cage owns tty1.
 echo "==> Setting boot target to console (cage provides the display)..."
@@ -79,6 +96,11 @@ echo "============================================================"
 echo " Setup complete."
 echo "   Backend:  systemctl status home-dashboard.service"
 echo "   Kiosk:    systemctl status home-dashboard-kiosk.service"
+echo "   Backups:  systemctl status home-dashboard-backup.timer"
+echo
+echo " Off-device backups (optional but recommended):"
+echo "   cp deploy/backup.conf.example deploy/backup.conf"
+echo "   # then set BACKUP_REMOTE to a PRIVATE git repo and add a deploy key."
 echo
 echo " Reboot to launch the kiosk:   sudo reboot"
 echo "============================================================"

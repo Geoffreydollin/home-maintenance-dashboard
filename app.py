@@ -47,6 +47,13 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/healthz")
+def healthz():
+    """Tiny liveness probe. The kiosk launcher waits on this before opening
+    Chromium, and it's a cheap target for any external uptime check."""
+    return jsonify({"ok": True})
+
+
 # --------------------------------------------------------------------------- #
 # API
 # --------------------------------------------------------------------------- #

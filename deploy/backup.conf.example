@@ -1,0 +1,29 @@
+# backup.conf -- configuration for deploy/backup.sh
+#
+# Copy this file to deploy/backup.conf and edit. The real backup.conf is
+# gitignored so your private backup-repo URL never lands in the public repo.
+#
+#   cp deploy/backup.conf.example deploy/backup.conf
+#
+# Everything here is optional; with no backup.conf at all, backups are
+# local-only to the directory below.
+
+# Where local snapshots live (timestamped copies + a stable tasks.json).
+BACKUP_DIR="${HOME}/home-dashboard-backups"
+
+# How many timestamped snapshots to keep (oldest are pruned).
+KEEP=60
+
+# ---- Off-device backup (recommended) -------------------------------------
+# A PRIVATE git repo to push snapshots to, so a copy lives off the Pi.
+# Your live tasks.json contains real home data, so this repo MUST be private.
+# Leave empty for local-only backups.
+#
+# Use an SSH URL and put a deploy key on the Pi so the timer can push with no
+# password:
+#   BACKUP_REMOTE="git@github.com:yourname/home-dashboard-backups.git"
+BACKUP_REMOTE=""
+
+# Identity stamped on backup commits (cosmetic).
+GIT_NAME="home-dashboard backup"
+GIT_EMAIL="backup@localhost"
