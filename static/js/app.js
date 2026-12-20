@@ -60,6 +60,15 @@ function lastDone(taskId) {
   if (!entries.length) return null;
   return entries.reduce((a, b) => (a.completed_at > b.completed_at ? a : b)).completed_at;
 }
+function completedToday(task) {
+  // True if the task's most recent completion was today. Such tasks are
+  // "handled for now" and drop off the Due Soon dashboard until they next
+  // come due -- without this, a weekly / twice-weekly task reschedules to
+  // within 7 days and never leaves "Due this week".
+  const last = lastDone(task.id);
+  if (!last) return false;
+  return daysBetween(state.today, parseDate(last.slice(0, 10))) === 0;
+}
 
 /* ---- API ---------------------------------------------------------------- */
 async function loadState() {
@@ -143,7 +152,9 @@ function activeDated() {
 /* ---- Views -------------------------------------------------------------- */
 function renderDashboard(main) {
   document.getElementById("view-title").textContent = "Due Soon";
-  const dated = activeDated();
+  // Hide tasks already completed today -- they've been handled and should not
+  // linger in the actionable lists even if they recur within the week.
+  const dated = activeDated().filter((t) => !completedToday(t));
   const week = dated.filter((t) => dueInfo(t).days <= 7).sort(sortByDueThenPriority);
   const month = dated
     .filter((t) => { const d = dueInfo(t).days; return d >= 8 && d <= 30; })
