@@ -95,5 +95,23 @@ class TestKindFrom(unittest.TestCase):
         )
 
 
+class TestFriendlyAndHost(unittest.TestCase):
+    def test_friendly_prefers_fn(self):
+        props = {b"md": b"Chromecast", b"fn": b"Living Room TV"}
+        self.assertEqual(network._friendly_from_props(props), "Living Room TV")
+
+    def test_friendly_falls_back_to_model(self):
+        self.assertEqual(network._friendly_from_props({b"md": b"Chromecast"}), "Chromecast")
+
+    def test_friendly_empty(self):
+        self.assertEqual(network._friendly_from_props(None), "")
+        self.assertEqual(network._friendly_from_props({}), "")
+
+    def test_display_host_strips_local(self):
+        self.assertEqual(network._display_host("Movie-Room.local."), "Movie-Room")
+        self.assertEqual(network._display_host("nas.LOCAL"), "nas")
+        self.assertEqual(network._display_host(""), "")
+
+
 if __name__ == "__main__":
     unittest.main()

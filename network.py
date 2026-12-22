@@ -177,6 +177,36 @@ def kind_from(services, ssdp_hints: str = "", vendor: str = "") -> str:
     return "Device"
 
 
+# mDNS TXT keys that commonly carry a human-friendly name (Chromecast uses "fn";
+# "md" is the model, a decent last resort over a raw UUID instance name).
+_FRIENDLY_KEYS = (b"fn", b"n", b"nm", b"md")
+
+
+def _friendly_from_props(props) -> str:
+    """Pull a friendly name out of an mDNS TXT record (dict of bytes->bytes)."""
+    if not props:
+        return ""
+    for key in _FRIENDLY_KEYS:
+        val = props.get(key)
+        if not val:
+            continue
+        try:
+            text = val.decode("utf-8", "replace").strip()
+        except Exception:
+            continue
+        if text:
+            return text
+    return ""
+
+
+def _display_host(hostname: str) -> str:
+    """A hostname cleaned for display: drop a trailing .local."""
+    h = (hostname or "").rstrip(".")
+    if h.lower().endswith(".local"):
+        h = h[: -len(".local")]
+    return h
+
+
 def _now() -> float:
     return time.time()
 
@@ -225,7 +255,7 @@ class Monitor:
 
     # ---- device upserts --------------------------------------------------- #
     def _touch(self, mac, *, ip=None, active=False, hostname=None,
-               service=None, ssdp_hint=None, kind=None):
+               service=None, ssdp_hint=None, kind=None, friendly=None):
         """Create/update a device record. Caller need not hold the lock."""
         now = _now()
         with self.lock:
@@ -238,6 +268,7 @@ class Monitor:
                     "ip": ip or "",
                     "vendor": oui_vendor(mac),
                     "hostname": "",
+                    "friendly": "",     # friendly name from an mDNS TXT record
                     "label": self._persist.get(mac, {}).get("label", ""),
                     "kind": "",
                     "services": set(),
@@ -255,6 +286,8 @@ class Monitor:
                 self.ip_to_mac[ip] = mac
             if hostname and not dev["hostname"]:
                 dev["hostname"] = hostname.rstrip(".")
+            if friendly and not dev["friendly"]:
+                dev["friendly"] = friendly.strip()
             if service:
                 dev["services"].add(service)
             if active:
@@ -295,7 +328,7 @@ class Monitor:
             buf = self.pending_meta.setdefault(ip, {"services": set()})
             if meta.get("service"):
                 buf["services"].add(meta["service"])
-            for k in ("hostname", "ssdp_hint", "kind"):
+            for k in ("hostname", "ssdp_hint", "kind", "friendly"):
                 if meta.get(k):
                     buf[k] = meta[k]
             buf["active"] = buf.get("active") or meta.get("active", False)
@@ -314,7 +347,7 @@ class Monitor:
             self._touch(
                 mac, ip=ip, active=buf.get("active", False),
                 hostname=buf.get("hostname"), ssdp_hint=buf.get("ssdp_hint"),
-                kind=buf.get("kind"),
+                kind=buf.get("kind"), friendly=buf.get("friendly"),
             )
             del self.pending_meta[ip]
 
@@ -436,8 +469,10 @@ class Monitor:
                 except Exception:
                     addrs = []
                 host = (info.server or "").rstrip(".")
+                friendly = _friendly_from_props(getattr(info, "properties", None))
                 for ip in addrs:
-                    monitor._meta_for_ip(ip, active=True, hostname=host, service=type_)
+                    monitor._meta_for_ip(ip, active=True, hostname=host,
+                                         friendly=friendly, service=type_)
 
         self._zc = Zeroconf()
         ServiceBrowser(self._zc, MDNS_TYPES, _Listener())
@@ -462,7 +497,8 @@ class Monitor:
         with self.lock:
             for dev in self.devices.values():
                 status = self._status(dev, now)
-                name = dev["label"] or dev["hostname"] or dev["vendor"] or dev["ip"] or dev["mac"]
+                name = (dev["label"] or dev.get("friendly") or _display_host(dev["hostname"])
+                        or dev["vendor"] or dev["ip"] or dev["mac"])
                 out.append({
                     "mac": dev["mac"],
                     "ip": dev["ip"],
