@@ -169,7 +169,7 @@ def parse_ip_neigh(text: str) -> list[dict]:
     """Parse `ip neigh` output into [{ip, mac, state, family}] rows.
 
     Example line:
-        192.168.4.77 dev wlan0 lladdr a0:ad:9f:a1:e7:90 DELAY
+        192.168.1.42 dev wlan0 lladdr 00:00:5e:00:53:42 DELAY
     """
     rows = []
     for line in text.splitlines():
@@ -713,17 +713,20 @@ class Monitor:
         now = _now()
         GB = 1_000_000_000
         # mac, ip, label, host, kind, services, chatter, conn, dl_bytes, ul_bytes
+        # Synthetic demo devices (fake MAC/IP/names) so the UI renders on a dev
+        # box; real devices replace these on the Pi. MACs use the RFC 7042
+        # documentation range (00:00:5e:00:53:xx).
         samples = [
-            ("dc:a6:32:11:22:33", "192.168.4.10", "Raspberry Pi", "gd-pi", "Computer",
+            ("00:00:5e:00:53:10", "192.168.1.10", "Raspberry Pi", "kiosk-pi", "Computer",
              ["_workstation._tcp.local."], 0, "wired", int(0.3 * GB), int(0.1 * GB)),
-            ("64:d9:c2:0a:45:d2", "192.168.4.1", "eero", "", "Router / Gateway", [], 5,
+            ("00:00:5e:00:53:01", "192.168.1.1", "Router", "", "Router / Gateway", [], 5,
              "wired", 0, 0),
-            ("a0:ad:9f:a1:e7:90", "192.168.4.77", "Th3Geoffrey", "th3geoffrey",
+            ("00:00:5e:00:53:42", "192.168.1.42", "Desktop PC", "desktop-pc",
              "Computer", ["_spotify-connect._tcp.local."], 9, "wired",
              int(25.7 * GB), int(0.9 * GB)),
-            ("f0:d1:a9:aa:bb:cc", "192.168.4.21", "iPhone", "iphone", "Apple device",
+            ("00:00:5e:00:53:21", "192.168.1.21", "Phone", "phone", "Apple device",
              ["_airplay._tcp.local."], 3, "wifi", int(4.2 * GB), int(1.0 * GB)),
-            ("b8:27:eb:de:ad:01", "192.168.4.52", "Living Room Apple TV", "apple-tv",
+            ("00:00:5e:00:53:52", "192.168.1.52", "Media Player", "media-player",
              "Smart TV / Media", ["_airplay._tcp.local."], 0, "wifi",
              int(7.0 * GB), int(0.03 * GB)),
         ]

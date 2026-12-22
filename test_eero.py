@@ -8,18 +8,18 @@ import eero_api
 class TestParseDevice(unittest.TestCase):
     def test_full_device(self):
         d = eero_api.parse_device({
-            "mac": "A0:AD:9F:A1:E7:90",
-            "ip": "192.168.4.77",
-            "nickname": "Geoff's PC",
-            "hostname": "Th3Geoffrey",
-            "manufacturer": "ASUSTek",
+            "mac": "00:00:5E:00:53:42",
+            "ip": "192.168.1.42",
+            "nickname": "Desk PC",
+            "hostname": "desktop-pc",
+            "manufacturer": "ExampleCo",
             "wireless": False,
             "connected": True,
             "source": {"location": "Office"},
         })
-        self.assertEqual(d["mac"], "A0:AD:9F:A1:E7:90")
-        self.assertEqual(d["ip"], "192.168.4.77")
-        self.assertEqual(d["name"], "Geoff's PC")
+        self.assertEqual(d["mac"], "00:00:5E:00:53:42")
+        self.assertEqual(d["ip"], "192.168.1.42")
+        self.assertEqual(d["name"], "Desk PC")
         self.assertEqual(d["conn"], "wired")
         self.assertEqual(d["node"], "Office")
         self.assertTrue(d["connected"])
@@ -53,9 +53,9 @@ class TestParseDevice(unittest.TestCase):
 
 class TestParseUsage(unittest.TestCase):
     def test_download_upload_bytes(self):
-        u = eero_api.parse_usage({"mac": "A0:AD:9F:A1:E7:90",
+        u = eero_api.parse_usage({"mac": "00:00:5E:00:53:42",
                                   "download": 25700000000, "upload": 900000000})
-        self.assertEqual(u["mac"], "a0:ad:9f:a1:e7:90")   # lower-cased for matching
+        self.assertEqual(u["mac"], "00:00:5e:00:53:42")   # lower-cased for matching
         self.assertEqual(u["dl_bytes"], 25700000000)
         self.assertEqual(u["ul_bytes"], 900000000)
 

@@ -13,10 +13,10 @@ def _mac(i):
 
 class TestNormalizeMac(unittest.TestCase):
     def test_colon_lowercased(self):
-        self.assertEqual(network.normalize_mac("A0:AD:9F:A1:E7:90"), "a0:ad:9f:a1:e7:90")
+        self.assertEqual(network.normalize_mac("00:00:5E:00:53:42"), "00:00:5e:00:53:42")
 
     def test_dashes_converted(self):
-        self.assertEqual(network.normalize_mac("A0-AD-9F-A1-E7-90"), "a0:ad:9f:a1:e7:90")
+        self.assertEqual(network.normalize_mac("00-00-5E-00-53-42"), "00:00:5e:00:53:42")
 
     def test_rejects_junk(self):
         self.assertIsNone(network.normalize_mac("not-a-mac"))
@@ -48,11 +48,11 @@ class TestOuiVendor(unittest.TestCase):
 
 class TestParseIpNeigh(unittest.TestCase):
     SAMPLE = (
-        "192.168.4.77 dev wlan0 lladdr a0:ad:9f:a1:e7:90 DELAY\n"
-        "192.168.4.1 dev wlan0 lladdr 64:d9:c2:0a:45:d2 STALE\n"
-        "fe80::66d9:c2ff:fe0a:45d2 dev wlan0 lladdr 64:d9:c2:0a:45:d2 router STALE\n"
-        "192.168.4.99 dev wlan0  FAILED\n"
-        "192.168.4.5 dev wlan0 lladdr 00:00:00:00:00:00 STALE\n"
+        "192.168.1.42 dev wlan0 lladdr 00:00:5e:00:53:42 DELAY\n"
+        "192.168.1.1 dev wlan0 lladdr 00:00:5e:00:53:01 STALE\n"
+        "fe80::1 dev wlan0 lladdr 00:00:5e:00:53:01 router STALE\n"
+        "192.168.1.99 dev wlan0  FAILED\n"
+        "192.168.1.5 dev wlan0 lladdr 00:00:00:00:00:00 STALE\n"
     )
 
     def test_parses_valid_rows_only(self):
@@ -63,8 +63,8 @@ class TestParseIpNeigh(unittest.TestCase):
     def test_fields(self):
         rows = network.parse_ip_neigh(self.SAMPLE)
         first = rows[0]
-        self.assertEqual(first["ip"], "192.168.4.77")
-        self.assertEqual(first["mac"], "a0:ad:9f:a1:e7:90")
+        self.assertEqual(first["ip"], "192.168.1.42")
+        self.assertEqual(first["mac"], "00:00:5e:00:53:42")
         self.assertEqual(first["state"], "DELAY")
         self.assertEqual(first["family"], "v4")
 
@@ -72,7 +72,7 @@ class TestParseIpNeigh(unittest.TestCase):
         rows = network.parse_ip_neigh(self.SAMPLE)
         v6 = [r for r in rows if r["family"] == "v6"]
         self.assertEqual(len(v6), 1)
-        self.assertEqual(v6[0]["mac"], "64:d9:c2:0a:45:d2")
+        self.assertEqual(v6[0]["mac"], "00:00:5e:00:53:01")
 
     def test_empty(self):
         self.assertEqual(network.parse_ip_neigh(""), [])
