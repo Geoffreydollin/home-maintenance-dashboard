@@ -17,10 +17,16 @@ from datetime import date, datetime
 
 from flask import Flask, jsonify, render_template, request
 
+import network
 import scheduler
 import storage
 
 app = Flask(__name__)
+
+# Start the passive LAN monitor (background daemon threads; no-op on a host
+# without `ip`, where it serves sample data instead). Guarded against double
+# start, so importing this module more than once is safe.
+network.start()
 
 
 # --------------------------------------------------------------------------- #
@@ -138,6 +144,23 @@ def api_update(task_id):
     if task is None:
         return jsonify({"error": "task not found"}), 404
     return jsonify(task)
+
+
+@app.route("/api/network/devices")
+def api_network_devices():
+    """Live snapshot of devices on the LAN plus a short summary."""
+    return jsonify({"summary": network.summary(), "devices": network.get_devices()})
+
+
+@app.route("/api/network/devices/<mac>", methods=["PATCH"])
+def api_network_label(mac):
+    """Set a friendly label on a device (the only user-editable field)."""
+    payload = request.get_json(silent=True) or {}
+    if "label" not in payload:
+        return jsonify({"error": "label required"}), 400
+    if not network.set_label(mac, payload.get("label")):
+        return jsonify({"error": "device not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.route("/api/history")

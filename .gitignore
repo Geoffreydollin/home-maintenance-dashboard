@@ -5,6 +5,10 @@
 data/tasks.json
 data/.tmp-*
 
+# Network Monitor device store (personal: MACs/IPs/hostnames). Per-Pi, private
+# backup only -- never the public repo.
+data/network_devices.json
+
 # --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---
 deploy/backup.conf
 home-dashboard-backups/
