@@ -1,0 +1,11 @@
+[Unit]
+Description=Home Maintenance Dashboard -- backup tasks.json
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APPDIR__
+ExecStart=__APPDIR__/deploy/backup.sh
+# Triggered by home-dashboard-backup.timer; no [Install] section needed.

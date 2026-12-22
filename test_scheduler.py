@@ -5,7 +5,7 @@ Run:  python -m unittest test_scheduler   (no extra dependencies needed)
 """
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 import scheduler
 
@@ -78,10 +78,29 @@ class TestSeeding(unittest.TestCase):
         # 2026-06-15 is a Monday -> inclusive, seeds to today.
         self.assertEqual(scheduler.seed_next_due(task, date(2026, 6, 15)), date(2026, 6, 15))
 
-    def test_unscheduled_task_seeds_to_today(self):
+    def test_unscheduled_task_seeds_within_spread_window(self):
+        # Unscheduled recurring tasks are spread across their frequency window
+        # (SEED_SPREAD_DAYS), not all dumped on today, so a fresh install
+        # doesn't show every task as due on day one.
+        today = date(2026, 6, 15)
+        task = {"frequency": "monthly", "id": "hvac-filter"}
+        seeded = scheduler.seed_next_due(task, today)
+        span = scheduler.SEED_SPREAD_DAYS["monthly"]
+        self.assertGreater(seeded, today)                        # after today
+        self.assertLessEqual(seeded, today + timedelta(days=span))  # within window
+
+    def test_unscheduled_seed_is_deterministic_per_id(self):
+        # The spread offset is seeded by task id, so the same task always gets
+        # the same date (stable across restarts / re-seeds).
+        today = date(2026, 6, 15)
+        task = {"frequency": "quarterly", "id": "roof-inspection"}
         self.assertEqual(
-            scheduler.seed_next_due({"frequency": "monthly"}, date(2026, 6, 15)),
-            date(2026, 6, 15),
+            scheduler.seed_next_due(task, today),
+            scheduler.seed_next_due(task, today),
+        )
+        self.assertLessEqual(
+            scheduler.seed_next_due(task, today),
+            today + timedelta(days=scheduler.SEED_SPREAD_DAYS["quarterly"]),
         )
 
     def test_as_needed_seeds_to_none(self):

@@ -1,7 +1,9 @@
 # Home Maintenance Dashboard
 
 A self-contained, touch-friendly home maintenance tracker built to run full-screen
-(kiosk mode) on a Raspberry Pi with a 1024×600 touchscreen. It shows what home
+(kiosk mode) on a Raspberry Pi touchscreen. The UI is **fully responsive** — it
+scales from a small 1024×600 panel up to a large 1920×1200 display with no code
+changes (the card grid simply adds columns on wider screens). It shows what home
 maintenance is due, lets you mark tasks complete (which reschedules recurring
 tasks automatically), and keeps a completion log — all backed by a single
 human-readable JSON file, no database.
@@ -18,6 +20,7 @@ enclosure, hurricane prep, hard-water/HVAC humidity concerns, termite bond, etc.
 - [Quick start (any machine)](#quick-start-any-machine)
 - [Raspberry Pi kiosk setup](#raspberry-pi-kiosk-setup)
 - [Updating via `git pull`](#updating-via-git-pull)
+- [Backups](#backups)
 - [Data file format](#data-file-format)
 - [Scheduling rules](#scheduling-rules)
 - [Troubleshooting](#troubleshooting)
@@ -99,7 +102,8 @@ Run the tests with `python -m unittest test_scheduler`.
 ## Raspberry Pi kiosk setup
 
 **Assumptions:** Raspberry Pi 4 or 5, Raspberry Pi OS **Bookworm** (64-bit)
-fresh install, connected to the 1024×600 touchscreen, with network access for the
+fresh install, connected to the touchscreen (any resolution — the UI is
+responsive; tested 1024×600 through 1920×1200), with network access for the
 initial install.
 
 ```bash
@@ -119,12 +123,15 @@ What `setup.sh` does:
 
 1. `apt install` Chromium, **cage**, and Python venv tooling.
 2. Creates `.venv` and installs Flask.
-3. Templates and installs two systemd units into `/etc/systemd/system/`:
-   - `home-dashboard.service` — runs `app.py` (the backend).
+3. Templates and installs systemd units into `/etc/systemd/system/`:
+   - `home-dashboard.service` — runs `app.py` (the backend; `Restart=always`).
    - `home-dashboard-kiosk.service` — runs `cage -s -- deploy/start-kiosk.sh`,
-     which waits for the backend then execs Chromium with kiosk flags.
+     which waits for the backend's `/healthz` then execs Chromium with kiosk flags.
+   - `home-dashboard-backup.service` + `.timer` — daily backup of `tasks.json`
+     (see [Backups](#backups)).
 4. Sets the default boot target to `multi-user.target` (console, no desktop) so
-   `cage` owns the screen, and enables both services.
+   `cage` owns the screen, enables the services, and disables console screen
+   blanking (`consoleblank=0`) so the panel never goes dark.
 
 Check status any time:
 
@@ -150,6 +157,51 @@ services. **Your data is safe:** `data/tasks.json` is gitignored, so it is never
 overwritten by a pull. (If you only changed frontend files — HTML/CSS/JS — you can
 skip the restart and just reload, but the kiosk Chromium caches little, so a quick
 `sudo systemctl restart home-dashboard-kiosk.service` guarantees a fresh load.)
+
+---
+
+## Backups
+
+Your live state is `data/tasks.json` (tasks + completion history). It's gitignored
+— it never rides along with code pushes — so it needs its own backup. `setup.sh`
+installs a **daily backup timer** (`home-dashboard-backup.timer`, 02:30, catches
+up after boot if the Pi was off) that runs [`deploy/backup.sh`](deploy/backup.sh):
+
+1. **Local snapshots** — timestamped copies in `~/home-dashboard-backups/history/`,
+   pruned to the most recent `KEEP` (default 60), plus a stable `tasks.json`.
+   Always on, no config needed.
+2. **Off-device (recommended)** — if you point it at a **private** git repo, each
+   snapshot is also committed and pushed, so a copy lives off the Pi (and off the
+   SD card, which is the thing most likely to die).
+
+> ⚠️ `tasks.json` holds your real home data. The off-device repo **must be
+> private** — never your public code repo.
+
+**Enable off-device backups:**
+
+```bash
+cp deploy/backup.conf.example deploy/backup.conf   # gitignored
+# edit deploy/backup.conf and set, e.g.:
+#   BACKUP_REMOTE="git@github.com:yourname/home-dashboard-backups.git"
+```
+
+Then give the Pi push access to that private repo with an SSH deploy key:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""   # if you don't have one
+cat ~/.ssh/id_ed25519.pub                            # add as a deploy key (write) on the repo
+```
+
+Run one now to verify: `deploy/backup.sh` (you should see a local snapshot line,
+and a push line if a remote is configured).
+
+**To restore:** stop the app, copy a snapshot over the live file, start again:
+
+```bash
+sudo systemctl stop home-dashboard.service
+cp ~/home-dashboard-backups/history/tasks-YYYYmmdd-HHMMSS.json data/tasks.json
+sudo systemctl start home-dashboard.service
+```
 
 ---
 
@@ -237,10 +289,9 @@ All of this lives in [`scheduler.py`](scheduler.py) and is covered by
 
 ## Troubleshooting
 
-**Screen blanks / goes to sleep.** Disable DPMS blanking. On Bookworm add to the
-kiosk: it already passes through `cage`, but if the screen still blanks, run
-`sudo raspi-config` → *Display Options* → *Screen Blanking* → off, or add
-`consoleblank=0` to `/boot/firmware/cmdline.txt`.
+**Screen blanks / goes to sleep.** `setup.sh` already adds `consoleblank=0` to
+`/boot/firmware/cmdline.txt` (effective after a reboot). If the screen still
+blanks, also run `sudo raspi-config` → *Display Options* → *Screen Blanking* → off.
 
 **Display is rotated / wrong orientation.** For the framebuffer console + cage,
 add `video=HDMI-A-1:1024x600@60,rotate=90` (or 180/270) to
@@ -301,9 +352,13 @@ view and return via a back button instead, that's a small change in
 │   ├── css/style.css            # 1024×600 dark kiosk theme
 │   └── js/app.js                # all client logic & views
 ├── deploy/
-│   ├── home-dashboard.service        # backend systemd unit (templated)
-│   ├── home-dashboard-kiosk.service  # cage+Chromium kiosk unit (templated)
-│   └── start-kiosk.sh                # waits for backend, execs Chromium kiosk
+│   ├── home-dashboard.service          # backend systemd unit (templated)
+│   ├── home-dashboard-kiosk.service    # cage+Chromium kiosk unit (templated)
+│   ├── home-dashboard-backup.service   # daily backup unit (templated)
+│   ├── home-dashboard-backup.timer     # schedules the backup (02:30 daily)
+│   ├── start-kiosk.sh                  # waits for backend, execs Chromium kiosk
+│   ├── backup.sh                       # snapshots tasks.json (local + optional git)
+│   └── backup.conf.example             # copy to backup.conf (gitignored) to configure
 ├── setup.sh                     # installs deps + services (run on the Pi)
 └── update.sh                    # git pull + restart services
 ```
@@ -312,6 +367,7 @@ view and return via a back button instead, that's a small change in
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/healthz` | Liveness probe (`{"ok": true}`); the kiosk launcher waits on it. |
 | `GET` | `/api/state` | Full state + server's `today`. |
 | `POST` | `/api/tasks/<id>/complete` | Mark complete; reschedule or clear; log it. |
 | `POST` | `/api/tasks/<id>/trigger` | Surface an `as_needed` task as due now. |

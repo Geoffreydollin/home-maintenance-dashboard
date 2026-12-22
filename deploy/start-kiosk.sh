@@ -10,10 +10,10 @@ set -euo pipefail
 
 URL="http://127.0.0.1:5000"
 
-# Wait (up to ~60s) for the backend to start serving before opening the browser,
+# Wait (up to ~60s) for the backend's health probe before opening the browser,
 # so the first paint is never a "connection refused" page.
 for _ in $(seq 1 60); do
-  if curl -sf "$URL" >/dev/null 2>&1; then break; fi
+  if curl -sf "$URL/healthz" >/dev/null 2>&1; then break; fi
   sleep 1
 done
 
@@ -28,11 +28,12 @@ fi
 PROFILE="${HOME}/.cache/home-dashboard-chromium"
 mkdir -p "$PROFILE"
 
+# No --window-size: under cage the kiosk fills the panel's native resolution,
+# so this works on any screen (the UI is fully responsive) with no edits here.
 exec "$CHROMIUM" \
   --kiosk "$URL" \
   --user-data-dir="$PROFILE" \
   --ozone-platform=wayland \
-  --window-size=1024,600 \
   --start-fullscreen \
   --noerrdialogs \
   --disable-infobars \

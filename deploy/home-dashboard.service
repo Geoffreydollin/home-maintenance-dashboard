@@ -1,13 +1,17 @@
 [Unit]
 Description=Home Maintenance Dashboard (Flask backend)
 After=network.target
+# Keep restarting indefinitely even through rapid crash loops (kiosk must
+# always come back on its own without anyone logging in).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=__USER__
 WorkingDirectory=__APPDIR__
 ExecStart=__APPDIR__/.venv/bin/python __APPDIR__/app.py
-Restart=on-failure
+# `always` (not on-failure) so even a clean exit relaunches the dashboard.
+Restart=always
 RestartSec=3
 # The app only binds to 127.0.0.1, so it is never exposed off the device.
 

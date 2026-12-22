@@ -74,6 +74,33 @@ def _date_to_str(d: date | None) -> str | None:
     return d.isoformat() if d is not None else None
 
 
+def _backfill_from_seed(state: dict) -> bool:
+    """Fill in task fields that exist in the seed but are missing on the live
+    task -- e.g. a metadata field (like `time_estimate`) added to the seed
+    after this install was first seeded.
+
+    Only *missing* keys are added; existing values are never overwritten, so
+    user edits (priority, diy_status, frequency, active) and computed fields
+    (next_due) are preserved. Returns True if anything changed.
+    """
+    try:
+        with open(SEED_FILE, "r", encoding="utf-8") as fh:
+            seed_by_id = {t["id"]: t for t in json.load(fh)}
+    except (OSError, ValueError):
+        return False
+
+    changed = False
+    for task in state.get("tasks", []):
+        seed = seed_by_id.get(task.get("id"))
+        if not seed:
+            continue
+        for key, value in seed.items():
+            if key not in task:
+                task[key] = value
+                changed = True
+    return changed
+
+
 def load_state(today: date | None = None) -> dict:
     """Load the live state, seeding the data file on first run."""
     today = today or date.today()
@@ -83,7 +110,11 @@ def load_state(today: date | None = None) -> dict:
             _atomic_write(DATA_FILE, state)
             return state
         with open(DATA_FILE, "r", encoding="utf-8") as fh:
-            return json.load(fh)
+            state = json.load(fh)
+        # Migrate forward: pick up any new static fields added to the seed.
+        if _backfill_from_seed(state):
+            _atomic_write(DATA_FILE, state)
+        return state
 
 
 def save_state(state: dict) -> None:

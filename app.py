@@ -17,10 +17,16 @@ from datetime import date, datetime
 
 from flask import Flask, jsonify, render_template, request
 
+import network
 import scheduler
 import storage
 
 app = Flask(__name__)
+
+# Start the passive LAN monitor (background daemon threads; no-op on a host
+# without `ip`, where it serves sample data instead). Guarded against double
+# start, so importing this module more than once is safe.
+network.start()
 
 
 # --------------------------------------------------------------------------- #
@@ -45,6 +51,13 @@ def _log_completion(state: dict, task_id: str, when: datetime) -> None:
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/healthz")
+def healthz():
+    """Tiny liveness probe. The kiosk launcher waits on this before opening
+    Chromium, and it's a cheap target for any external uptime check."""
+    return jsonify({"ok": True})
 
 
 # --------------------------------------------------------------------------- #
@@ -131,6 +144,30 @@ def api_update(task_id):
     if task is None:
         return jsonify({"error": "task not found"}), 404
     return jsonify(task)
+
+
+@app.route("/api/network/devices")
+def api_network_devices():
+    """Live snapshot of devices on the LAN plus a short summary.
+
+    `?refresh=1` asks for a one-shot eero cloud pull (names, wired/wifi, node,
+    per-device data usage). The Network app sends it when opened / on Refresh, so
+    eero is only contacted while someone is looking -- never on a background timer.
+    """
+    if request.args.get("refresh"):
+        network.kick_eero()
+    return jsonify({"summary": network.summary(), "devices": network.get_devices()})
+
+
+@app.route("/api/network/devices/<mac>", methods=["PATCH"])
+def api_network_label(mac):
+    """Set a friendly label on a device (the only user-editable field)."""
+    payload = request.get_json(silent=True) or {}
+    if "label" not in payload:
+        return jsonify({"error": "label required"}), 400
+    if not network.set_label(mac, payload.get("label")):
+        return jsonify({"error": "device not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.route("/api/history")

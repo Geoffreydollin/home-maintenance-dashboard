@@ -1,0 +1,11 @@
+[Unit]
+Description=Home Maintenance Dashboard -- daily tasks.json backup
+
+[Timer]
+# Run daily at 02:30. Persistent=true means a backup still runs after boot if
+# the Pi was powered off at the scheduled time (it's not on 24/7 guaranteed).
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
