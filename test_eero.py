@@ -16,7 +16,6 @@ class TestParseDevice(unittest.TestCase):
             "wireless": False,
             "connected": True,
             "source": {"location": "Office"},
-            "usage": {"down_mbps": 18.4, "up_mbps": 0.61},
         })
         self.assertEqual(d["mac"], "A0:AD:9F:A1:E7:90")
         self.assertEqual(d["ip"], "192.168.4.77")
@@ -24,8 +23,8 @@ class TestParseDevice(unittest.TestCase):
         self.assertEqual(d["conn"], "wired")
         self.assertEqual(d["node"], "Office")
         self.assertTrue(d["connected"])
-        self.assertEqual(d["down_mbps"], 18.4)
-        self.assertEqual(d["up_mbps"], 0.61)
+        # usage is merged in separately, so parse_device alone carries no bytes
+        self.assertNotIn("dl_bytes", d)
 
     def test_nickname_none_string_falls_back_to_hostname(self):
         d = eero_api.parse_device({"hostname": "chromecast-123", "nickname": "None"})
@@ -52,19 +51,46 @@ class TestParseDevice(unittest.TestCase):
     def test_ips_list_of_strings(self):
         self.assertEqual(eero_api.parse_device({"ips": ["10.0.0.9"]})["ip"], "10.0.0.9")
 
-    def test_usage_alt_keys(self):
-        d = eero_api.parse_device({"usage": {"down": 3, "up": 1}})
-        self.assertEqual(d["down_mbps"], 3.0)
-        self.assertEqual(d["up_mbps"], 1.0)
+class TestParseUsage(unittest.TestCase):
+    def test_download_upload_bytes(self):
+        u = eero_api.parse_usage({"mac": "A0:AD:9F:A1:E7:90",
+                                  "download": 25700000000, "upload": 900000000})
+        self.assertEqual(u["mac"], "a0:ad:9f:a1:e7:90")   # lower-cased for matching
+        self.assertEqual(u["dl_bytes"], 25700000000)
+        self.assertEqual(u["ul_bytes"], 900000000)
 
-    def test_usage_missing_is_zero(self):
-        d = eero_api.parse_device({})
-        self.assertEqual(d["down_mbps"], 0.0)
-        self.assertEqual(d["up_mbps"], 0.0)
+    def test_missing_is_zero(self):
+        u = eero_api.parse_usage({"mac": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual((u["dl_bytes"], u["ul_bytes"]), (0, 0))
 
-    def test_usage_garbage_is_zero(self):
-        d = eero_api.parse_device({"usage": {"down_mbps": "n/a"}})
-        self.assertEqual(d["down_mbps"], 0.0)
+    def test_garbage_is_zero(self):
+        u = eero_api.parse_usage({"mac": "x", "download": "n/a", "upload": None})
+        self.assertEqual((u["dl_bytes"], u["ul_bytes"]), (0, 0))
+
+    def test_negative_clamped_to_zero(self):
+        self.assertEqual(eero_api.parse_usage({"download": -5})["dl_bytes"], 0)
+
+
+class TestMergeUsage(unittest.TestCase):
+    def test_merges_by_mac_case_insensitive(self):
+        devices = [{"mac": "AA:BB:CC:00:11:22", "connected": True, "nickname": "TV"}]
+        usage = [{"mac": "aa:bb:cc:00:11:22", "download": 7000000000, "upload": 30000000}]
+        merged = eero_api.merge_usage(devices, usage)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["name"], "TV")
+        self.assertEqual(merged[0]["dl_bytes"], 7000000000)
+        self.assertEqual(merged[0]["ul_bytes"], 30000000)
+
+    def test_device_without_usage_is_zero(self):
+        merged = eero_api.merge_usage([{"mac": "de:ad:be:ef:00:01"}], [])
+        self.assertEqual((merged[0]["dl_bytes"], merged[0]["ul_bytes"]), (0, 0))
+
+
+class TestWindowIso(unittest.TestCase):
+    def test_start_before_end_and_utc(self):
+        start, end = eero_api._window_iso(24)
+        self.assertLess(start, end)
+        self.assertTrue(start.endswith("Z") and end.endswith("Z"))
 
 
 class TestNetworkIds(unittest.TestCase):

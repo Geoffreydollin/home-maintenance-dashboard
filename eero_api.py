@@ -5,8 +5,14 @@ eero_api.py
 A tiny, dependency-free client for eero's *undocumented* cloud API -- the same
 API the eero phone app uses. It gives us the things passive LAN scanning can't:
 the friendly device names you set in the eero app, wired-vs-wireless, which eero
-node a device is on, and **live per-device data usage (Mbps)** -- eero exposes
-live usage to all accounts (daily/monthly history needs eero Plus).
+node a device is on, and **per-device data usage over a window (bytes down/up)**.
+
+Note on live throughput: eero *does* have a real-time per-device Mbps feed, but
+its backend only serves it to a recent **mobile-app** session (the `device_usage`
+capability requires `has_min_mobile_version`), so an API client always reads 0
+there. What an API client *can* get is per-device totals over a time window via
+`networks/<id>/data_usage/devices` -- i.e. "who used the most data in the last
+24h", which is the more useful figure for an at-a-glance wall display anyway.
 
 This is a reverse-engineered API: Amazon/eero don't support or document it and
 could change it at any time, so every call is best-effort and the collector
@@ -30,7 +36,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import storage
 
@@ -38,6 +44,7 @@ API = "https://api-user.e2ro.com/2.2/"
 TOKEN_FILE = os.path.join(storage.DATA_DIR, "eero_token.json")
 _UA = "home-dashboard-network/1.0"   # generic; no personal info in the UA
 _TIMEOUT = 15
+USAGE_WINDOW_HOURS = 24              # per-device data-usage window we report
 
 
 class EeroError(Exception):
@@ -142,20 +149,11 @@ def _node_name(d: dict) -> str:
     return ""
 
 
-def _num(v) -> float:
+def _int(v) -> int:
     try:
-        return round(float(v), 2)
+        return max(0, int(v))
     except (TypeError, ValueError):
-        return 0.0
-
-
-def _usage(d: dict) -> tuple[float, float]:
-    u = d.get("usage")
-    if not isinstance(u, dict):
-        return 0.0, 0.0
-    down = u.get("down_mbps", u.get("down"))
-    up = u.get("up_mbps", u.get("up"))
-    return _num(down), _num(up)
+        return 0
 
 
 def _conn(d: dict) -> str:
@@ -174,14 +172,14 @@ def _conn(d: dict) -> str:
 def parse_device(d: dict) -> dict:
     """Normalize one eero device object into our registry's shape.
 
-    Defensive about eero's field names (nickname/hostname, ip/ips, usage keys)
-    since the undocumented API has been seen to vary.
+    Defensive about eero's field names (nickname/hostname, ip/ips) since the
+    undocumented API has been seen to vary. Data usage is merged in separately
+    (see parse_usage / fetch_all) because it comes from a different endpoint.
     """
     nick = d.get("nickname")
     if nick in (None, "", "None"):
         nick = ""
     name = nick or d.get("display_name") or d.get("hostname") or ""
-    down, up = _usage(d)
     return {
         "mac": d.get("mac") or "",
         "ip": _first_ip(d),
@@ -191,9 +189,23 @@ def parse_device(d: dict) -> dict:
         "node": _node_name(d),
         "device_type": d.get("device_type") or "",
         "connected": bool(d.get("connected")),
-        "down_mbps": down,
-        "up_mbps": up,
     }
+
+
+def parse_usage(d: dict) -> dict:
+    """Normalize one `data_usage/devices` entry: bytes downloaded / uploaded."""
+    return {
+        "mac": (d.get("mac") or "").lower(),
+        "dl_bytes": _int(d.get("download")),
+        "ul_bytes": _int(d.get("upload")),
+    }
+
+
+def _window_iso(hours: int):
+    """(start, end) ISO-8601 UTC strings spanning the last `hours`."""
+    now = datetime.now(timezone.utc)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return (now - timedelta(hours=hours)).strftime(fmt), now.strftime(fmt)
 
 
 def network_id(url: str) -> str | None:
@@ -209,16 +221,27 @@ def network_urls(account: dict) -> list[str]:
 # --------------------------------------------------------------------------- #
 # High-level fetch
 # --------------------------------------------------------------------------- #
-def _raw_devices_for_token(token: str) -> list[dict]:
+def _network_ids(token: str) -> list[str]:
     account = _request("GET", "account", token=token)
+    return [nid for url in network_urls(account) if (nid := network_id(url))]
+
+
+def _devices_for_net(token: str, nid: str) -> list[dict]:
+    devs = _request("GET", f"networks/{nid}/devices", token=token)
+    return devs if isinstance(devs, list) else []
+
+
+def _usage_for_net(token: str, nid: str, hours: int) -> list[dict]:
+    start, end = _window_iso(hours)
+    data = _request("GET", f"networks/{nid}/data_usage/devices?start={start}&end={end}", token=token)
+    vals = data.get("values") if isinstance(data, dict) else None
+    return vals if isinstance(vals, list) else []
+
+
+def _raw_devices_for_token(token: str) -> list[dict]:
     raw: list[dict] = []
-    for url in network_urls(account):
-        nid = network_id(url)
-        if not nid:
-            continue
-        devs = _request("GET", f"networks/{nid}/devices", token=token)
-        if isinstance(devs, list):
-            raw.extend(devs)
+    for nid in _network_ids(token):
+        raw.extend(_devices_for_net(token, nid))
     return raw
 
 
@@ -227,15 +250,38 @@ def raw_devices(token: str) -> list[dict]:
     return _raw_devices_for_token(token)
 
 
-def fetch_devices(token: str) -> tuple[list[dict], str]:
-    """Return (parsed devices, token), refreshing the token once on auth error."""
+def merge_usage(devices: list[dict], usage: list[dict]) -> list[dict]:
+    """Attach per-device usage bytes onto parsed device records, matched by MAC."""
+    by_mac = {u["mac"]: u for u in (parse_usage(x) for x in usage) if u["mac"]}
+    out = []
+    for dev in devices:
+        rec = parse_device(dev)
+        u = by_mac.get((rec["mac"] or "").lower())
+        rec["dl_bytes"] = u["dl_bytes"] if u else 0
+        rec["ul_bytes"] = u["ul_bytes"] if u else 0
+        out.append(rec)
+    return out
+
+
+def _fetch_all_for_token(token: str, hours: int) -> list[dict]:
+    out: list[dict] = []
+    for nid in _network_ids(token):
+        out.extend(merge_usage(_devices_for_net(token, nid),
+                               _usage_for_net(token, nid, hours)))
+    return out
+
+
+def fetch_all(token: str, hours: int = USAGE_WINDOW_HOURS) -> tuple[list[dict], str]:
+    """Return (devices with usage, token), refreshing the token once on auth error.
+
+    Each record carries name/conn/node/connected plus dl_bytes/ul_bytes over the
+    last `hours`. One on-demand call does account -> devices + data_usage/devices.
+    """
     try:
-        raw = _raw_devices_for_token(token)
-        return [parse_device(d) for d in raw], token
+        return _fetch_all_for_token(token, hours), token
     except EeroAuthError:
         new_token = refresh(token)          # may itself raise EeroAuthError
-        raw = _raw_devices_for_token(new_token)
-        return [parse_device(d) for d in raw], new_token
+        return _fetch_all_for_token(new_token, hours), new_token
 
 
 # --------------------------------------------------------------------------- #

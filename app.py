@@ -148,7 +148,14 @@ def api_update(task_id):
 
 @app.route("/api/network/devices")
 def api_network_devices():
-    """Live snapshot of devices on the LAN plus a short summary."""
+    """Live snapshot of devices on the LAN plus a short summary.
+
+    `?refresh=1` asks for a one-shot eero cloud pull (names, wired/wifi, node,
+    per-device data usage). The Network app sends it when opened / on Refresh, so
+    eero is only contacted while someone is looking -- never on a background timer.
+    """
+    if request.args.get("refresh"):
+        network.kick_eero()
     return jsonify({"summary": network.summary(), "devices": network.get_devices()})
 
 

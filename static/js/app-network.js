@@ -2,16 +2,17 @@
    Network Monitor app
    -------------------------------------------------------------------------
    A live list of devices on the home network with a presence/activity signal
-   (active / idle / offline). Polls /api/network/devices every few seconds.
-   "Activity" here is presence + mDNS/SSDP announcements + reachability -- not
-   per-device bandwidth (that's a separate future step). Shared helpers come
-   from core.js.
+   (active / idle / offline), plus per-device data usage over the last 24h when
+   signed in to eero. Presence/activity comes from passive local scans polled
+   every few seconds; the eero figures (names, wired/wifi, node, data usage) are
+   pulled from eero's cloud only when this app is opened or Refresh is tapped --
+   never on a background timer. Shared helpers come from core.js.
    ========================================================================= */
 (function () {
-  const POLL_MS = 4000;
+  const POLL_MS = 4000;          // local-only poll (in-memory; never hits eero)
   let timer = null;
   let devices = [];
-  let summary = { total: 0, active: 0, online: 0, sample: false };
+  let summary = { total: 0, active: 0, online: 0, sample: false, eero: false, eero_window_h: 24 };
   let inFlight = false;
 
   const STATUS_LABEL = { active: "Active", idle: "Idle", offline: "Offline" };
@@ -22,11 +23,12 @@
     '<path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/>' +
     '<path d="M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>';
 
-  async function load() {
+  async function load(opts) {
     if (inFlight) return;
     inFlight = true;
     try {
-      const res = await fetch("/api/network/devices");
+      const q = opts && opts.refresh ? "?refresh=1" : "";
+      const res = await fetch("/api/network/devices" + q);
       const data = await res.json();
       devices = data.devices || [];
       summary = data.summary || summary;
@@ -51,8 +53,20 @@
     return bits.join(" · ");
   }
 
-  function fmtRate(v) {
-    return (v || 0).toFixed(1);
+  function fmtTime(iso) {
+    try {
+      return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function fmtBytes(b) {
+    b = b || 0;
+    if (b >= 1e9) return (b / 1e9).toFixed(b >= 1e10 ? 0 : 1) + " GB";
+    if (b >= 1e6) return Math.round(b / 1e6) + " MB";
+    if (b >= 1e3) return Math.round(b / 1e3) + " KB";
+    return b + " B";
   }
 
   function connChip(dev) {
@@ -61,14 +75,14 @@
     return "";
   }
 
-  function traffic(dev) {
-    const d = dev.down_mbps || 0;
-    const u = dev.up_mbps || 0;
-    if (dev.status === "offline" || d + u < 0.05) return "";
-    return `<span class="net-traffic" title="live data rate (from eero)">` +
-      `<span class="rate down">\u2193 ${fmtRate(d)}</span>` +
-      `<span class="rate up">\u2191 ${fmtRate(u)}</span>` +
-      `<span class="unit">Mbps</span></span>`;
+  function usage(dev) {
+    if (!summary.eero) return "";
+    const d = dev.dl_bytes || 0;
+    const u = dev.ul_bytes || 0;
+    if (d + u <= 0) return "";
+    return `<span class="net-traffic" title="data used, last ${summary.eero_window_h || 24}h">` +
+      `<span class="rate down">\u2193 ${fmtBytes(d)}</span>` +
+      `<span class="rate up">\u2191 ${fmtBytes(u)}</span></span>`;
   }
 
   function deviceCard(dev) {
@@ -86,7 +100,7 @@
             ${activity}
           </div>
         </div>
-        <div class="net-side">${statusPill(dev)}${traffic(dev)}</div>
+        <div class="net-side">${statusPill(dev)}${usage(dev)}</div>
       </div>`);
     card.addEventListener("click", () => openDeviceDetail(dev.mac));
     return card;
@@ -101,7 +115,7 @@
     if (sum) {
       const bits = [`${summary.total} device${summary.total === 1 ? "" : "s"}`,
                     `${summary.active} active`];
-      if (summary.eero) bits.push("live via eero");
+      if (summary.eero) bits.push(`data via eero · last ${summary.eero_window_h || 24}h`);
       sum.textContent = bits.join(" · ");
     }
 
@@ -120,13 +134,15 @@
       wrap.appendChild(grid);
     }
 
+    const updated = summary.eero_ts ? ` (updated ${fmtTime(summary.eero_ts)})` : "";
     const foot = summary.eero
-      ? `<b>Active</b> = moving data right now (live rate from eero). <b>Idle</b> = online
-         but quiet. Rates are eero's live per-device usage; daily/monthly history
-         needs an eero Plus subscription.`
+      ? `<b>↓/↑</b> = data this device used in the last ${summary.eero_window_h || 24}h${updated},
+         from eero. <b>Active</b> = announced itself recently (mDNS/SSDP); <b>Idle</b> = online
+         but quiet. eero only updates when you open this screen or tap Refresh — eero doesn't
+         expose a live per-device speed to anything but its phone app.`
       : `<b>Active</b> = announced itself recently (mDNS/SSDP). An online-but-quiet device
          shows as <b>Idle</b> — we can see it's present, not how much data it's using.
-         Sign in to eero (run <code>eero_login.py</code> on the Pi) for live per-device traffic.`;
+         Sign in to eero (run <code>eero_login.py</code> on the Pi) for per-device data usage.`;
     wrap.appendChild(el(`<div class="net-foot">${foot}</div>`));
 
     scroll.appendChild(wrap);
@@ -159,8 +175,8 @@
       </div>
       ${row("Connection", dev.conn === "wifi" ? "Wi\u2011Fi" : dev.conn === "wired" ? "Wired" : "")}
       ${row("eero node", dev.node)}
-      ${dev.status !== "offline" && (dev.down_mbps + dev.up_mbps) >= 0.05
-        ? row("Live traffic", `\u2193 ${fmtRate(dev.down_mbps)} · \u2191 ${fmtRate(dev.up_mbps)} Mbps`)
+      ${summary.eero && (dev.dl_bytes + dev.ul_bytes) > 0
+        ? row(`Data (last ${summary.eero_window_h || 24}h)`, `\u2193 ${fmtBytes(dev.dl_bytes)} · \u2191 ${fmtBytes(dev.ul_bytes)}`)
         : ""}
       ${row("Vendor", dev.vendor)}
       ${row("IP address", dev.ip)}
@@ -189,12 +205,22 @@
           <h1>Network</h1>
           <span id="net-summary" class="today"></span>
         </div>
+        <div class="topbar-right">
+          <button id="net-refresh" class="btn" aria-label="Refresh from eero">Refresh</button>
+        </div>
       </header>
       <main id="net-scroll" class="app-scroll"></main>`;
     devices = [];
     render();
-    load();
-    timer = setInterval(load, POLL_MS);
+    const refreshBtn = document.getElementById("net-refresh");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => {
+        if (summary.eero) toast("Refreshing from eero…");
+        load({ refresh: true });
+      });
+    }
+    load({ refresh: true });        // contact eero once, now that the app is open
+    timer = setInterval(load, POLL_MS);   // thereafter poll local state only
   }
 
   function unmount() {

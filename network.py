@@ -47,8 +47,8 @@ ACTIVE_WINDOW_SEC = 150          # seen/announced within -> "active"
 OFFLINE_AFTER_SEC = 15 * 60      # not seen within -> "offline"
 CHATTER_WINDOW_SEC = 300         # window for the per-device activity count
 SWEEP_INTERVAL_SEC = 180
-EERO_POLL_SEC = 30               # how often to poll eero's cloud (be gentle)
-EERO_ACTIVE_MBPS = 0.1           # eero live throughput at/above this -> "active"
+EERO_WINDOW_HOURS = 24           # per-device data-usage window we report
+EERO_MIN_REFRESH_SEC = 15        # don't hit eero's cloud more often than this
 
 # Gentle active discovery over the Pi's own /24 (not the whole /22) so quiet
 # devices still show up. Opt out with NETWORK_ACTIVE_SWEEP=0.
@@ -258,6 +258,8 @@ class Monitor:
         self._started = False
         self._zc = None
         self.eero_ok = False                      # true once eero data is live
+        self.eero_ts = 0.0                         # epoch of last successful pull
+        self._eero_busy = False                    # a refresh is in flight
         self.sample_mode = shutil.which("ip") is None
 
     # ---- lifecycle -------------------------------------------------------- #
@@ -268,7 +270,7 @@ class Monitor:
         if self.sample_mode:
             self._load_sample()
             return
-        for target in (self._neigh_loop, self._ssdp_loop, self._eero_loop):
+        for target in (self._neigh_loop, self._ssdp_loop):
             threading.Thread(target=self._guard(target), daemon=True).start()
         if ACTIVE_SWEEP:
             threading.Thread(target=self._guard(self._sweep_loop), daemon=True).start()
@@ -286,7 +288,7 @@ class Monitor:
     # ---- device upserts --------------------------------------------------- #
     def _touch(self, mac, *, ip=None, active=False, hostname=None,
                service=None, ssdp_hint=None, kind=None, friendly=None,
-               eero_name=None, conn=None, node=None, down_mbps=None, up_mbps=None):
+               eero_name=None, conn=None, node=None, dl_bytes=None, ul_bytes=None):
         """Create/update a device record. Caller need not hold the lock."""
         now = _now()
         with self.lock:
@@ -306,8 +308,8 @@ class Monitor:
                     "services": set(),
                     "conn": "",         # "wired" / "wifi" (from eero)
                     "node": "",         # which eero node (from eero)
-                    "down_mbps": 0.0,   # live throughput (from eero)
-                    "up_mbps": 0.0,
+                    "dl_bytes": 0,      # data downloaded over the window (eero)
+                    "ul_bytes": 0,      # data uploaded over the window (eero)
                     "first_seen": first_epoch,
                     "first_seen_iso": first or _iso(first_epoch),
                     "last_seen": now,
@@ -330,10 +332,10 @@ class Monitor:
                 dev["conn"] = conn
             if node:
                 dev["node"] = node
-            if down_mbps is not None:
-                dev["down_mbps"] = down_mbps
-            if up_mbps is not None:
-                dev["up_mbps"] = up_mbps
+            if dl_bytes is not None:
+                dev["dl_bytes"] = dl_bytes
+            if ul_bytes is not None:
+                dev["ul_bytes"] = ul_bytes
             if service:
                 dev["services"].add(service)
             if active:
@@ -487,49 +489,61 @@ class Monitor:
                 st = line.split(":", 1)[1].strip()
         self._meta_for_ip(ip, active=True, ssdp_hint=f"{server} {st}")
 
-    # ---- eero cloud ------------------------------------------------------- #
-    def _eero_loop(self):
-        """Poll eero's cloud for names, wired/wifi, node, and live Mbps.
+    # ---- eero cloud (on demand only) -------------------------------------- #
+    def kick_eero(self, force=False):
+        """Ask for a one-shot eero refresh in the background, if one is due.
 
-        Dormant until eero_login.py has stored a token. Self-heals: transient
-        errors are logged and retried; an auth failure backs off and waits for
-        a fresh sign-in. Never required -- passive discovery works without it.
+        Called when the Network app is opened (and on an explicit Refresh), so
+        eero's cloud is contacted only while someone is actually looking -- never
+        on a timer. Rate-limited by EERO_MIN_REFRESH_SEC. Returns immediately.
+        """
+        now = _now()
+        with self.lock:
+            if self._eero_busy:
+                return
+            if not force and self.eero_ok and (now - self.eero_ts) < EERO_MIN_REFRESH_SEC:
+                return
+            self._eero_busy = True
+        threading.Thread(target=self._guard(self._refresh_eero), daemon=True).start()
+
+    def _refresh_eero(self):
+        """Pull names, wired/wifi, node, and per-device usage once. Best-effort.
+
+        Dormant until eero_login.py has stored a token. Never required -- passive
+        discovery works without it.
         """
         import eero_api
-
-        while True:
+        try:
             token = eero_api.load_token()
             if not token:
                 self.eero_ok = False
-                time.sleep(60)
-                continue
+                return
             try:
-                devices, new_token = eero_api.fetch_devices(token)
-                if new_token and new_token != token:
-                    eero_api.save_token(new_token)
-                self._apply_eero(devices)
-                self.eero_ok = True
+                devices, new_token = eero_api.fetch_all(token, EERO_WINDOW_HOURS)
             except eero_api.EeroAuthError as exc:
                 self.eero_ok = False
                 print(f"[network] eero token invalid ({exc}); re-run eero_login.py")
-                time.sleep(300)
-                continue
-            except Exception as exc:
-                print(f"[network] eero: {exc!r}")
-            time.sleep(EERO_POLL_SEC)
+                return
+            if new_token and new_token != token:
+                eero_api.save_token(new_token)
+            self._apply_eero(devices)
+            self.eero_ok = True
+            self.eero_ts = _now()
+        except Exception as exc:
+            print(f"[network] eero: {exc!r}")
+        finally:
+            with self.lock:
+                self._eero_busy = False
 
     def _apply_eero(self, devices):
         for d in devices:
             mac = normalize_mac(d.get("mac"))
             if not mac or not d.get("connected"):
                 continue
-            down = d.get("down_mbps") or 0.0
-            up = d.get("up_mbps") or 0.0
             self._touch(
                 mac, ip=d.get("ip") or None,
-                active=(down + up) >= EERO_ACTIVE_MBPS,
-                eero_name=d.get("name"), conn=d.get("conn"),
-                node=d.get("node"), down_mbps=down, up_mbps=up,
+                eero_name=d.get("name"), conn=d.get("conn"), node=d.get("node"),
+                dl_bytes=d.get("dl_bytes") or 0, ul_bytes=d.get("ul_bytes") or 0,
             )
 
     # ---- mDNS (zeroconf) -------------------------------------------------- #
@@ -591,7 +605,6 @@ class Monitor:
                 name = (dev["label"] or dev.get("eero_name") or dev.get("friendly")
                         or _display_host(dev["hostname"]) or dev["vendor"]
                         or dev["ip"] or dev["mac"])
-                offline = status == "offline"
                 out.append({
                     "mac": dev["mac"],
                     "ip": dev["ip"],
@@ -603,8 +616,8 @@ class Monitor:
                     "services": sorted(dev["services"]),
                     "conn": dev.get("conn", ""),
                     "node": dev.get("node", ""),
-                    "down_mbps": 0.0 if offline else dev.get("down_mbps", 0.0),
-                    "up_mbps": 0.0 if offline else dev.get("up_mbps", 0.0),
+                    "dl_bytes": dev.get("dl_bytes", 0),
+                    "ul_bytes": dev.get("ul_bytes", 0),
                     "status": status,
                     "activity": chatter.get(dev["mac"], 0),
                     "first_seen": dev["first_seen_iso"],
@@ -613,7 +626,7 @@ class Monitor:
                 })
         rank = {"active": 0, "idle": 1, "offline": 2}
         out.sort(key=lambda d: (rank.get(d["status"], 3),
-                                -(d["down_mbps"] + d["up_mbps"]), _ip_key(d["ip"])))
+                                -(d["dl_bytes"] + d["ul_bytes"]), _ip_key(d["ip"])))
         return out
 
     def summary(self):
@@ -624,6 +637,8 @@ class Monitor:
             "online": sum(1 for d in devs if d["status"] != "offline"),
             "sample": self.sample_mode,
             "eero": self.eero_ok,
+            "eero_window_h": EERO_WINDOW_HOURS,
+            "eero_ts": _iso(self.eero_ts) if self.eero_ts else None,
         }
 
     def set_label(self, mac, label):
@@ -642,34 +657,38 @@ class Monitor:
     # ---- dev-box sample --------------------------------------------------- #
     def _load_sample(self):
         now = _now()
-        # mac, ip, label, host, kind, services, chatter, conn, down_mbps, up_mbps
+        GB = 1_000_000_000
+        # mac, ip, label, host, kind, services, chatter, conn, dl_bytes, ul_bytes
         samples = [
             ("dc:a6:32:11:22:33", "192.168.4.10", "Raspberry Pi", "gd-pi", "Computer",
-             ["_workstation._tcp.local."], 0, "wired", 0.0, 0.0),
+             ["_workstation._tcp.local."], 0, "wired", int(0.3 * GB), int(0.1 * GB)),
             ("64:d9:c2:0a:45:d2", "192.168.4.1", "eero", "", "Router / Gateway", [], 5,
-             "wired", 0.0, 0.0),
-            ("a0:ad:9f:a1:e7:90", "192.168.4.77", "Living Room TV", "living-room-tv",
-             "Smart TV / Media", ["_googlecast._tcp.local."], 9, "wifi", 18.4, 0.6),
+             "wired", 0, 0),
+            ("a0:ad:9f:a1:e7:90", "192.168.4.77", "Th3Geoffrey", "th3geoffrey",
+             "Computer", ["_spotify-connect._tcp.local."], 9, "wired",
+             int(25.7 * GB), int(0.9 * GB)),
             ("f0:d1:a9:aa:bb:cc", "192.168.4.21", "iPhone", "iphone", "Apple device",
-             ["_airplay._tcp.local."], 3, "wifi", 2.1, 0.3),
-            ("b8:27:eb:de:ad:01", "192.168.4.52", "Office Printer", "hp-printer",
-             "Printer", ["_ipp._tcp.local."], 0, "wired", 0.0, 0.0),
+             ["_airplay._tcp.local."], 3, "wifi", int(4.2 * GB), int(1.0 * GB)),
+            ("b8:27:eb:de:ad:01", "192.168.4.52", "Living Room Apple TV", "apple-tv",
+             "Smart TV / Media", ["_airplay._tcp.local."], 0, "wifi",
+             int(7.0 * GB), int(0.03 * GB)),
         ]
         with self.lock:
-            for mac, ip, label, host, kind, svcs, chat, conn, down, up in samples:
-                active = chat or (down + up) >= EERO_ACTIVE_MBPS
+            for mac, ip, label, host, kind, svcs, chat, conn, dl, ul in samples:
+                active = bool(chat)
                 self.devices[mac] = {
                     "mac": mac, "ip": ip, "vendor": oui_vendor(mac) or "Sample",
                     "hostname": host, "friendly": "", "eero_name": "",
                     "label": label if label != oui_vendor(mac) else "",
                     "kind": kind, "services": set(svcs),
-                    "conn": conn, "node": "", "down_mbps": down, "up_mbps": up,
+                    "conn": conn, "node": "", "dl_bytes": dl, "ul_bytes": ul,
                     "first_seen": now - 86400, "first_seen_iso": _iso(now - 86400),
                     "last_seen": now, "last_active": now - (0 if active else 400),
                 }
                 for _ in range(chat):
                     self.events.append((now - 10, mac))
-        self.eero_ok = True   # pretend eero is live so the dev UI shows traffic
+        self.eero_ok = True        # pretend eero is live so the dev UI shows usage
+        self.eero_ts = now
 
 
 def _ip_key(ip: str):
@@ -689,6 +708,11 @@ def start():
 
 def get_devices():
     return monitor.get_devices()
+
+
+def kick_eero(force=False):
+    """Trigger an on-demand eero refresh (no-op if one ran very recently)."""
+    monitor.kick_eero(force=force)
 
 
 def summary():
