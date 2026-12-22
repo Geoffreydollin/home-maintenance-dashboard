@@ -177,9 +177,10 @@ def kind_from(services, ssdp_hints: str = "", vendor: str = "") -> str:
     return "Device"
 
 
-# mDNS TXT keys that commonly carry a human-friendly name (Chromecast uses "fn";
-# "md" is the model, a decent last resort over a raw UUID instance name).
-_FRIENDLY_KEYS = (b"fn", b"n", b"nm", b"md")
+# Only "fn" is a reliable friendly name (Chromecast / Google Cast). Other TXT
+# keys like n/nm/md carry codec flags or model codes (e.g. AirPlay's "0,1,2"),
+# so we don't use them -- those devices fall back to their hostname instead.
+_FRIENDLY_KEYS = (b"fn",)
 
 
 def _friendly_from_props(props) -> str:

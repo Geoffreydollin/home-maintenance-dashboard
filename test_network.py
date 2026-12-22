@@ -100,8 +100,10 @@ class TestFriendlyAndHost(unittest.TestCase):
         props = {b"md": b"Chromecast", b"fn": b"Living Room TV"}
         self.assertEqual(network._friendly_from_props(props), "Living Room TV")
 
-    def test_friendly_falls_back_to_model(self):
-        self.assertEqual(network._friendly_from_props({b"md": b"Chromecast"}), "Chromecast")
+    def test_friendly_ignores_non_fn_keys(self):
+        # md / n / nm are codec flags or model codes, not friendly names.
+        self.assertEqual(network._friendly_from_props({b"md": b"Chromecast"}), "")
+        self.assertEqual(network._friendly_from_props({b"n": b"0,1,2"}), "")
 
     def test_friendly_empty(self):
         self.assertEqual(network._friendly_from_props(None), "")
