@@ -1,0 +1,142 @@
+/* =========================================================================
+   Home — at-a-glance overview (the kiosk's default landing app)
+   -------------------------------------------------------------------------
+   What the wall shows at rest: a big clock + date, and a tile per app with a
+   one-line status. Tap a tile to jump into that app. Reads only the existing
+   /api/state and /api/network/devices endpoints (the network read is the plain
+   local poll — it never triggers an eero refresh). Shared helpers come from
+   core.js (el, esc, parseDate, daysBetween, pollEvery, switchApp).
+   ========================================================================= */
+(function () {
+  let clockPoll = null;
+  let dataPoll = null;
+
+  /* ---- Tasks tile data (mirrors app-home's due logic, read-only) -------- */
+  async function tasksStatus() {
+    const res = await fetch("/api/state");
+    const data = await res.json();
+    const today = parseDate(data.today);
+    const histByTask = {};
+    for (const h of data.history || []) {
+      const cur = histByTask[h.task_id];
+      if (!cur || cur < h.completed_at) histByTask[h.task_id] = h.completed_at;
+    }
+    let dueWeek = [], overdue = 0;
+    for (const t of data.tasks) {
+      if (!t.active || !t.next_due) continue;
+      const last = histByTask[t.id];
+      if (last && daysBetween(today, parseDate(last.slice(0, 10))) === 0) continue; // done today
+      const days = daysBetween(today, parseDate(t.next_due));
+      if (days <= 7) { dueWeek.push({ t, days }); if (days < 0) overdue++; }
+    }
+    dueWeek.sort((a, b) => a.days - b.days);
+    // completions this quarter, for the progress line
+    const qStart = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1);
+    const doneQ = (data.history || []).filter((h) => new Date(h.completed_at) >= qStart).length;
+    return { count: dueWeek.length, overdue, top: dueWeek[0] || null, doneQ };
+  }
+
+  function dueLabel(days) {
+    if (days < 0) return `overdue by ${-days} day${-days === 1 ? "" : "s"}`;
+    if (days === 0) return "due today";
+    if (days === 1) return "due tomorrow";
+    return `due in ${days} days`;
+  }
+
+  /* ---- Network tile data (local poll only — no eero refresh) ------------ */
+  async function networkStatus() {
+    const res = await fetch("/api/network/devices");
+    const data = await res.json();
+    const s = data.summary || {};
+    const offline = (data.devices || []).filter((d) => d.status === "offline").length;
+    return { total: s.total || 0, active: s.active || 0, offline };
+  }
+
+  /* ---- Render ----------------------------------------------------------- */
+  function tickClock() {
+    const now = new Date();
+    const t = document.getElementById("ov-time");
+    const d = document.getElementById("ov-date");
+    if (t) t.textContent = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    if (d) d.textContent = now.toLocaleDateString(undefined,
+      { weekday: "long", month: "long", day: "numeric" });
+  }
+
+  async function refreshTiles() {
+    const grid = document.getElementById("ov-tiles");
+    if (!grid) return;
+    let tasks = null, net = null;
+    try { tasks = await tasksStatus(); } catch (e) { /* leave null */ }
+    try { net = await networkStatus(); } catch (e) { /* leave null */ }
+
+    const tasksBody = tasks
+      ? `<div class="ov-stat ${tasks.overdue ? "warn" : ""}">${tasks.count}</div>
+         <div class="ov-stat-label">task${tasks.count === 1 ? "" : "s"} due this week</div>
+         <div class="ov-tile-note">${tasks.top
+            ? `Next: ${esc(tasks.top.t.name)} — ${esc(dueLabel(tasks.top.days))}`
+            : "All clear — nothing due in the next 7 days."}</div>
+         <div class="ov-tile-note dim">${tasks.doneQ} done this quarter</div>`
+      : `<div class="ov-tile-note">Couldn't load tasks.</div>`;
+
+    const netBody = net
+      ? `<div class="ov-stat ${net.offline ? "warn" : ""}">${net.active}</div>
+         <div class="ov-stat-label">active of ${net.total} device${net.total === 1 ? "" : "s"}</div>
+         <div class="ov-tile-note">${net.offline
+            ? `${net.offline} offline`
+            : "All seen devices online."}</div>`
+      : `<div class="ov-tile-note">Couldn't load network.</div>`;
+
+    grid.innerHTML = "";
+    grid.appendChild(tile("home", TASKS_ICON, "Tasks", tasksBody,
+      tasks && tasks.overdue ? "warn" : ""));
+    grid.appendChild(tile("network", NET_ICON, "Network", netBody,
+      net && net.offline ? "warn" : ""));
+  }
+
+  function tile(appId, icon, title, bodyHtml, cls) {
+    const t = el(`
+      <button class="ov-tile ${cls || ""}" data-go="${esc(appId)}">
+        <div class="ov-tile-head"><span class="ov-tile-ico">${icon}</span>
+          <span class="ov-tile-title">${esc(title)}</span></div>
+        <div class="ov-tile-body">${bodyHtml}</div>
+      </button>`);
+    t.addEventListener("click", () => { if (typeof switchApp === "function") switchApp(appId); });
+    return t;
+  }
+
+  function mount(root) {
+    root.innerHTML = `
+      <main class="app-scroll ov-scroll"><div class="view-wrap ov-wrap">
+        <div class="ov-clock">
+          <div id="ov-time" class="ov-time"></div>
+          <div id="ov-date" class="ov-date"></div>
+        </div>
+        <div id="ov-tiles" class="ov-tiles"></div>
+      </div></main>`;
+    tickClock();
+    refreshTiles();
+    clockPoll = pollEvery(20 * 1000, tickClock);
+    dataPoll = pollEvery(60 * 1000, refreshTiles);
+  }
+
+  function unmount() {
+    if (clockPoll) { clockPoll.stop(); clockPoll = null; }
+    if (dataPoll) { dataPoll.stop(); dataPoll = null; }
+  }
+
+  const HOME_ICON =
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v9h14v-9"/><path d="M9.5 19v-5h5v5"/></svg>';
+  const TASKS_ICON =
+    '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
+  const NET_ICON =
+    '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/>' +
+    '<path d="M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>';
+
+  registerApp({ id: "overview", label: "Home", order: 0, icon: HOME_ICON, mount, unmount });
+})();

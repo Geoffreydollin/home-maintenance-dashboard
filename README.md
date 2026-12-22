@@ -334,6 +334,45 @@ view and return via a back button instead, that's a small change in
 
 ---
 
+## Adding an app
+
+The dashboard is a **multi-app kiosk**: a row of apps across the top, one mounted
+at a time. [`static/js/core.js`](static/js/core.js) is the shell — it owns the
+app bar, the shared overlay/toast, the clock + health status zone, time-of-day
+dimming, and the per-app badges. Each app is a self-registering plain `<script>`
+(no build step). Shipping apps today: **Home (overview)**, **Tasks**, **Network**.
+
+To add one:
+
+1. Copy [`static/js/app-template.js`](static/js/app-template.js) to
+   `static/js/app-<yourid>.js`.
+2. Set its `id` / `label` / `icon` (inline SVG — **not** emoji; the Pi image may
+   lack an emoji font) / `order`, fill in `mount(root)`, and uncomment
+   `registerApp(...)`.
+3. Add one line to [`templates/index.html`](templates/index.html) after the other
+   app scripts: `<script src="{{ url_for('static', filename='js/app-<yourid>.js') }}"></script>`.
+
+**The contract** (`registerApp`), all fields but `id`/`label`/`mount` optional:
+
+| field | purpose |
+|---|---|
+| `id` | unique string (tab memory + `data-app`) |
+| `label` | text on the app-bar button |
+| `icon` | inline SVG string |
+| `order` | sort position in the bar (lower = left; default 100) |
+| `mount(root)` | build your UI into `root`; lay out your own `.topbar` + `.app-scroll` |
+| `unmount()` | stop timers/listeners (called before the next app mounts) |
+| `onShow()` / `onHide()` | optional, around mount/unmount |
+| `badge()` | optional async; return `{count}`, `{dot:true}`, or falsy (add `warn:true` for red). Polled ~60s so the bar shows status at rest. |
+
+Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
+`parseDate`/`daysBetween`/`fmtDate`/`fmtDateTime`, `openOverlay`/`closeOverlay`,
+`pollEvery(ms, fn)` (self-managing timer — stop it in `unmount`), and
+`setHealth(key, "ok"|"warn")` (feeds the app-bar health dot). The shell guards
+`mount()`: if an app throws, it shows a fallback card instead of blanking the kiosk.
+
+---
+
 ## Project layout
 
 ```
@@ -349,8 +388,13 @@ view and return via a back button instead, that's a small change in
 ├── templates/
 │   └── index.html               # single-page shell
 ├── static/
-│   ├── css/style.css            # 1024×600 dark kiosk theme
-│   └── js/app.js                # all client logic & views
+│   ├── css/style.css            # responsive dark kiosk theme (all apps)
+│   └── js/
+│       ├── core.js              # kiosk shell: app bar, overlay, clock/health, theming
+│       ├── app-home-overview.js # Home — at-a-glance landing (clock + tiles)
+│       ├── app-home.js          # Tasks — the maintenance app (Due Soon / Upcoming / Log / Settings)
+│       ├── app-network.js       # Network — device presence + eero data usage
+│       └── app-template.js      # copy-me skeleton for a new app
 ├── deploy/
 │   ├── home-dashboard.service          # backend systemd unit (templated)
 │   ├── home-dashboard-kiosk.service    # cage+Chromium kiosk unit (templated)

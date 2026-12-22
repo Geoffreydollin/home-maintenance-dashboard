@@ -85,14 +85,23 @@
       `<span class="rate up">\u2191 ${fmtBytes(u)}</span></span>`;
   }
 
+  // "New" = unlabelled and first seen within the last 48h (worth a glance; a
+  // device you haven't named that just appeared).
+  function isNew(dev) {
+    if (dev.label || !dev.first_seen) return false;
+    const t = new Date(dev.first_seen).getTime();
+    return isFinite(t) && (Date.now() - t) < 48 * 3600 * 1000;
+  }
+
   function deviceCard(dev) {
     const activity = (!summary.eero && dev.activity > 0)
       ? `<span class="netsignals" title="recent announcements">${dev.activity} signal${dev.activity === 1 ? "" : "s"}</span>`
       : "";
+    const newTag = isNew(dev) ? `<span class="net-new">New</span>` : "";
     const card = el(`
-      <div class="net-card status-${dev.status}">
+      <div class="net-card status-${dev.status} ${isNew(dev) ? "is-new" : ""}">
         <div class="net-main">
-          <div class="net-name">${esc(dev.name)}</div>
+          <div class="net-name">${esc(dev.name)}${newTag}</div>
           <div class="net-sub">${esc(subtitle(dev))}</div>
           <div class="net-meta">
             <span class="net-kind">${esc(dev.kind)}</span>
@@ -104,6 +113,68 @@
       </div>`);
     card.addEventListener("click", () => openDeviceDetail(dev.mac));
     return card;
+  }
+
+  /* ---- Health strip + top-talkers leaderboard --------------------------- */
+  function topTalker() {
+    if (!summary.eero) return null;
+    let best = null;
+    for (const d of devices) {
+      const tot = (d.dl_bytes || 0) + (d.ul_bytes || 0);
+      if (tot > 0 && (!best || tot > best.tot)) best = { dev: d, tot };
+    }
+    return best;
+  }
+
+  function healthStrip(offlineCount) {
+    const active = devices.filter((d) => d.status === "active").length;
+    const top = topTalker();
+    const topHtml = top
+      ? `<div class="net-top">
+           <div class="net-stat-l">Top talker · 24h</div>
+           <div class="net-top-name">${esc(top.dev.name)}</div>
+           <div class="net-top-val">${fmtBytes(top.tot)}</div>
+         </div>`
+      : "";
+    return el(`<div class="net-health">
+      <div class="net-stat"><div class="net-stat-n">${summary.total}</div><div class="net-stat-l">devices</div></div>
+      <div class="net-stat"><div class="net-stat-n good">${active}</div><div class="net-stat-l">active</div></div>
+      <div class="net-stat"><div class="net-stat-n ${offlineCount ? "warn" : ""}">${offlineCount}</div><div class="net-stat-l">offline</div></div>
+      ${topHtml}
+    </div>`);
+  }
+
+  function leaderboard() {
+    if (!summary.eero) return null;
+    const used = devices
+      .map((d) => ({ d, tot: (d.dl_bytes || 0) + (d.ul_bytes || 0) }))
+      .filter((x) => x.tot > 0)
+      .sort((a, b) => b.tot - a.tot)
+      .slice(0, 5);
+    if (!used.length) return null;
+    const max = used[0].tot;
+    const rows = used.map((x) => {
+      const pct = Math.max(4, Math.round((x.tot / max) * 100));
+      return `<div class="lb-row">
+        <div class="lb-name">${esc(x.d.name)}</div>
+        <div class="lb-bar"><div class="lb-fill" style="width:${pct}%"></div></div>
+        <div class="lb-val">${fmtBytes(x.tot)}</div>
+      </div>`;
+    }).join("");
+    return el(`<div class="net-lb">
+      <div class="section-head">Top data users · last ${summary.eero_window_h || 24}h</div>
+      ${rows}
+    </div>`);
+  }
+
+  function offlineSection(offline) {
+    const det = el(`<details class="net-offline">
+      <summary class="net-offline-head">Offline<span class="count">${offline.length}</span></summary>
+    </details>`);
+    const grid = el(`<div class="cards net-grid net-offline-grid"></div>`);
+    for (const dev of offline) grid.appendChild(deviceCard(dev));
+    det.appendChild(grid);
+    return det;
   }
 
   function render() {
@@ -129,9 +200,20 @@
     if (!devices.length) {
       wrap.appendChild(el(`<div class="empty-note">Scanning the network… devices will appear here as they're seen.</div>`));
     } else {
-      const grid = el(`<div class="cards net-grid"></div>`);
-      for (const dev of devices) grid.appendChild(deviceCard(dev));
-      wrap.appendChild(grid);
+      const online = devices.filter((d) => d.status !== "offline");
+      const offline = devices.filter((d) => d.status === "offline");
+
+      wrap.appendChild(healthStrip(offline.length));
+
+      const lb = leaderboard();
+      if (lb) wrap.appendChild(lb);
+
+      if (online.length) {
+        const grid = el(`<div class="cards net-grid"></div>`);
+        for (const dev of online) grid.appendChild(deviceCard(dev));
+        wrap.appendChild(grid);
+      }
+      if (offline.length) wrap.appendChild(offlineSection(offline));
     }
 
     const updated = summary.eero_ts ? ` (updated ${fmtTime(summary.eero_ts)})` : "";
@@ -170,7 +252,7 @@
         <span class="badge">${esc(dev.kind)}</span></div>
       <div class="net-label-edit">
         <input id="net-label" type="text" maxlength="60" placeholder="Add a friendly name"
-               value="${esc(dev.label || "")}" aria-label="Device label">
+               class="osk-input" value="${esc(dev.label || "")}" aria-label="Device label">
         <button class="btn primary" id="net-save">Save name</button>
       </div>
       ${row("Connection", dev.conn === "wifi" ? "Wi\u2011Fi" : dev.conn === "wired" ? "Wired" : "")}
@@ -198,6 +280,23 @@
     });
   }
 
+  /* ---- App-bar badge: devices that have gone offline --------------------
+     Reads the in-memory local state only (no ?refresh=1), so it never contacts
+     eero. Offline count is bounded and meaningful ("was here, now gone");
+     unlabelled devices are deliberately NOT counted (every new device is
+     unlabelled, so that would show a permanent large number). Phase 5 adds real
+     new-device detection. */
+  async function badge() {
+    try {
+      const res = await fetch("/api/network/devices");
+      const data = await res.json();
+      const offline = (data.devices || []).filter((d) => d.status === "offline").length;
+      if (typeof setHealth === "function") setHealth("network", offline > 0 ? "warn" : "ok");
+      if (!offline) return null;
+      return { count: offline, warn: true };
+    } catch (e) { return null; }
+  }
+
   function mount(root) {
     root.innerHTML = `
       <header class="topbar">
@@ -219,6 +318,29 @@
         load({ refresh: true });
       });
     }
+
+    // Pull-to-refresh: a downward drag from the top triggers an eero refresh
+    // (same as the button). Touch only; still on-demand, no background timer.
+    const scrollEl = document.getElementById("net-scroll");
+    if (scrollEl) {
+      let startY = null, armed = false;
+      scrollEl.addEventListener("touchstart", (e) => {
+        startY = scrollEl.scrollTop <= 0 ? e.touches[0].clientY : null;
+        armed = false;
+      }, { passive: true });
+      scrollEl.addEventListener("touchmove", (e) => {
+        if (startY == null) return;
+        if (e.touches[0].clientY - startY > 70) armed = true;
+      }, { passive: true });
+      scrollEl.addEventListener("touchend", () => {
+        if (armed) {
+          if (summary.eero) toast("Refreshing from eero…");
+          load({ refresh: true });
+        }
+        startY = null; armed = false;
+      }, { passive: true });
+    }
+
     load({ refresh: true });        // contact eero once, now that the app is open
     timer = setInterval(load, POLL_MS);   // thereafter poll local state only
   }
@@ -227,5 +349,5 @@
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  registerApp({ id: "network", label: "Network", icon: WIFI_ICON, mount, unmount });
+  registerApp({ id: "network", label: "Network", order: 20, icon: WIFI_ICON, mount, unmount, badge });
 })();

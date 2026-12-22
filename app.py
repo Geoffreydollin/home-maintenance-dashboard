@@ -118,15 +118,28 @@ def api_trigger(task_id):
 
 @app.route("/api/tasks/<task_id>", methods=["PATCH"])
 def api_update(task_id):
-    """Edit a task: diy_status, priority, frequency, or active (soft-delete /
-    restore). Only whitelisted fields are accepted."""
+    """Edit a task: diy_status, priority, frequency, active (soft-delete /
+    restore), or next_due (snooze / reschedule). Only whitelisted fields are
+    accepted; next_due must be null or a valid YYYY-MM-DD date."""
     payload = request.get_json(silent=True) or {}
-    allowed = {"diy_status", "priority", "frequency", "active"}
+    allowed = {"diy_status", "priority", "frequency", "active", "next_due"}
     valid = {
         "diy_status": {"diy", "hire", "either"},
         "priority": {"low", "medium", "high", "critical"},
         "frequency": scheduler.RECURRING_FREQUENCIES | {"as_needed"},
     }
+
+    def _valid_next_due(value):
+        # Accept null (clear) or a YYYY-MM-DD string that actually parses.
+        if value is None:
+            return True
+        if not isinstance(value, str):
+            return False
+        try:
+            date.fromisoformat(value)
+            return True
+        except ValueError:
+            return False
 
     def _do(state):
         task = _find_task(state, task_id)
@@ -136,6 +149,8 @@ def api_update(task_id):
             if key not in allowed:
                 continue
             if key in valid and value not in valid[key]:
+                continue
+            if key == "next_due" and not _valid_next_due(value):
                 continue
             task[key] = value
         return task

@@ -25,6 +25,7 @@
     tasks: [],
     history: [],
     view: "dashboard",
+    upcomingMode: "buckets", // "buckets" | "month"
   };
   let refreshTimer = null;
 
@@ -54,6 +55,37 @@
     const last = lastDone(task.id);
     if (!last) return false;
     return daysBetween(state.today, parseDate(last.slice(0, 10))) === 0;
+  }
+
+  /* ---- Date + ring helpers ---------------------------------------------- */
+  function isoFromDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+  function snoozeTarget(task, kind) {
+    // Defer from the task's own due date, but from today if it's already overdue
+    // (so a snooze always moves it into the future).
+    const info = dueInfo(task);
+    const base = (info.days !== null && info.days < 0) || !task.next_due
+      ? new Date(state.today) : parseDate(task.next_due);
+    if (kind === "week") base.setDate(base.getDate() + 7);
+    else base.setMonth(base.getMonth() + 1);
+    return isoFromDate(base);
+  }
+  function completionsSince(fromDate) {
+    return state.history.filter((h) => new Date(h.completed_at) >= fromDate).length;
+  }
+  function ringSvg(fraction, centerText) {
+    const f = Math.max(0, Math.min(1, fraction || 0));
+    const r = 26, c = 2 * Math.PI * r;
+    const off = c * (1 - f);
+    return `<svg class="ring" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+      <circle cx="32" cy="32" r="${r}" class="ring-track"/>
+      <circle cx="32" cy="32" r="${r}" class="ring-fill"
+        stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
+      <text x="32" y="32" class="ring-text">${esc(centerText)}</text></svg>`;
   }
 
   /* ---- API -------------------------------------------------------------- */
@@ -108,6 +140,9 @@
     card.querySelector(".card-body").addEventListener("click", () => openDetail(task.id));
     card.querySelector(".card-complete").addEventListener("click", (e) => {
       e.stopPropagation();
+      // Optimistic: fade the card out at once so the tap feels instant; the
+      // server round-trip + re-render (which drops the completed task) follows.
+      card.classList.add("is-completing");
       completeTask(task.id);
     });
     return card;
@@ -132,8 +167,14 @@
       .filter((t) => { const d = dueInfo(t).days; return d >= 8 && d <= 30; })
       .sort(sortByDueThenPriority);
 
-    const overdue = week.filter((t) => dueInfo(t).days < 0);
-    const thisWeek = week.filter((t) => dueInfo(t).days >= 0);
+    // Spotlight the single most urgent task, then drop it from the lists below.
+    const hero = week[0] || month[0] || null;
+    if (hero) main.appendChild(heroCard(hero));
+    const notHero = (t) => !hero || t.id !== hero.id;
+
+    const overdue = week.filter((t) => dueInfo(t).days < 0 && notHero(t));
+    const thisWeek = week.filter((t) => dueInfo(t).days >= 0 && notHero(t));
+    const monthRest = month.filter(notHero);
 
     if (overdue.length) {
       main.appendChild(sectionHead("Overdue", overdue.length, true));
@@ -141,22 +182,47 @@
     }
     main.appendChild(sectionHead("Due this week", thisWeek.length));
     if (thisWeek.length) main.appendChild(cardList(thisWeek));
-    else main.appendChild(el(`<div class="empty-note">Nothing else due in the next 7 days. ✅</div>`));
+    else main.appendChild(el(`<div class="empty-note">${hero ? "Nothing else" : "Nothing"} due in the next 7 days.</div>`));
 
-    main.appendChild(sectionHead("Due within 30 days", month.length));
-    if (month.length) main.appendChild(cardList(month));
+    main.appendChild(sectionHead("Due within 30 days", monthRest.length));
+    if (monthRest.length) main.appendChild(cardList(monthRest));
     else main.appendChild(el(`<div class="empty-note">Nothing due in 8–30 days.</div>`));
+  }
+
+  /* ---- "Next up" hero (the single most urgent task) --------------------- */
+  function heroCard(task) {
+    const info = dueInfo(task);
+    const overdue = info.days !== null && info.days < 0;
+    const card = el(`
+      <div class="hero-card prio-${task.priority} ${overdue ? "is-overdue" : ""}">
+        <div class="hero-main">
+          <div class="hero-eyebrow">Next up</div>
+          <div class="hero-title">${esc(task.name)}</div>
+          <div class="hero-meta">
+            <span class="due ${info.cls}">${overdue ? "OVERDUE · " : ""}${esc(info.label)}</span>
+            ${timeChip(task)}
+            <span class="cat">${esc(task.category)}</span>
+            ${badges(task)}
+          </div>
+        </div>
+        <button class="card-complete hero-complete" aria-label="Mark complete">
+          <span class="check">&#10003;</span>Done
+        </button>
+      </div>`);
+    card.querySelector(".hero-main").addEventListener("click", () => openDetail(task.id));
+    card.querySelector(".hero-complete").addEventListener("click", (e) => {
+      e.stopPropagation();
+      card.classList.add("is-completing");
+      completeTask(task.id);
+    });
+    return card;
   }
 
   function renderUpcoming(main) {
     document.getElementById("home-view-title").textContent = "Upcoming (30+ days)";
     const upcoming = activeDated().filter((t) => dueInfo(t).days > 30);
 
-    const buckets = [
-      { label: "Due in 31–60 days", test: (d) => d > 30 && d <= 60 },
-      { label: "Due in 61–90 days", test: (d) => d > 60 && d <= 90 },
-      { label: "Due in 90+ days",   test: (d) => d > 90 },
-    ];
+    main.appendChild(upcomingToggle());
 
     if (!upcoming.length) {
       main.appendChild(sectionHead("Upcoming (more than 30 days out)", 0));
@@ -164,6 +230,32 @@
       return;
     }
 
+    if (state.upcomingMode === "month") renderUpcomingByMonth(main, upcoming);
+    else renderUpcomingByBucket(main, upcoming);
+  }
+
+  function upcomingToggle() {
+    const wrap = el(`<div class="subtoggle" role="group" aria-label="Group upcoming by">
+      <button class="subtoggle-btn" data-mode="buckets">By timeframe</button>
+      <button class="subtoggle-btn" data-mode="month">By month</button>
+    </div>`);
+    wrap.querySelectorAll(".subtoggle-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === state.upcomingMode);
+      b.addEventListener("click", () => {
+        if (state.upcomingMode === b.dataset.mode) return;
+        state.upcomingMode = b.dataset.mode;
+        render();
+      });
+    });
+    return wrap;
+  }
+
+  function renderUpcomingByBucket(main, upcoming) {
+    const buckets = [
+      { label: "Due in 31–60 days", test: (d) => d > 30 && d <= 60 },
+      { label: "Due in 61–90 days", test: (d) => d > 60 && d <= 90 },
+      { label: "Due in 90+ days",   test: (d) => d > 90 },
+    ];
     for (const b of buckets) {
       const items = upcoming
         .filter((t) => b.test(dueInfo(t).days))
@@ -174,11 +266,51 @@
     }
   }
 
+  function renderUpcomingByMonth(main, upcoming) {
+    // Group by the calendar month of next_due, in chronological order.
+    const groups = new Map(); // "YYYY-MM" -> { label, items }
+    for (const t of [...upcoming].sort(sortByDueThenPriority)) {
+      const d = parseDate(t.next_due);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          label: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+          items: [],
+        });
+      }
+      groups.get(key).items.push(t);
+    }
+    for (const key of [...groups.keys()].sort()) {
+      const g = groups.get(key);
+      main.appendChild(sectionHead(g.label, g.items.length));
+      main.appendChild(cardList(g.items));
+    }
+  }
+
+  function progressStrip() {
+    const today = state.today;
+    const qStart = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1);
+    const yStart = new Date(today.getFullYear(), 0, 1);
+    const doneQ = completionsSince(qStart);
+    const doneY = completionsSince(yStart);
+    const overdueCount = activeDated()
+      .filter((t) => !completedToday(t) && dueInfo(t).days < 0).length;
+    // "Caught-up" rate: completed vs completed+still-overdue this quarter.
+    const frac = (doneQ + overdueCount) > 0 ? doneQ / (doneQ + overdueCount) : (doneQ > 0 ? 1 : 0);
+    return el(`<div class="progress-strip">
+      ${ringSvg(frac, String(doneQ))}
+      <div class="progress-text">
+        <div class="progress-head">${doneQ} done this quarter</div>
+        <div class="progress-sub">${doneY} this year · ${overdueCount} overdue now</div>
+      </div></div>`);
+  }
+
   function renderHistory(main) {
     document.getElementById("home-view-title").textContent = "Completion Log";
     const names = Object.fromEntries(state.tasks.map((t) => [t.id, t.name]));
     const entries = [...state.history].sort((a, b) =>
       a.completed_at < b.completed_at ? 1 : -1);
+    main.appendChild(progressStrip());
     main.appendChild(sectionHead("Completed tasks", entries.length));
     if (!entries.length) {
       main.appendChild(el(`<div class="empty-note">No tasks completed yet.</div>`));
@@ -333,6 +465,21 @@
         actions.appendChild(g);
       }
 
+      // One-tap snooze / reschedule (no keyboard needed).
+      if (task.next_due) {
+        const row = el(`<div class="snooze-row"><span class="snooze-label">Snooze</span></div>`);
+        for (const [kind, label] of [["week", "+1 week"], ["month", "+1 month"]]) {
+          const b = el(`<button class="btn ghost snooze-btn">${label}</button>`);
+          b.addEventListener("click", async () => {
+            const target = snoozeTarget(task, kind);
+            closeOverlay();
+            await patchTask(task.id, { next_due: target }, `Snoozed to ${fmtDate(target)}`);
+          });
+          row.appendChild(b);
+        }
+        actions.parentElement.appendChild(row);
+      }
+
       card.querySelector("#detail-close").addEventListener("click", closeOverlay);
     });
   }
@@ -419,11 +566,36 @@
     if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
   }
 
-  // House icon for the app-switcher bar.
+  /* ---- App-bar badge: how many tasks are due within 7 days -------------- */
+  // Lightweight, independent of mount state: fetch /api/state and count. Any
+  // overdue task flips the badge to the warn colour.
+  async function badge() {
+    try {
+      const res = await fetch("/api/state");
+      const data = await res.json();
+      const today = parseDate(data.today);
+      let count = 0, overdue = false;
+      for (const t of data.tasks) {
+        if (!t.active || !t.next_due) continue;
+        const days = daysBetween(today, parseDate(t.next_due));
+        // mirror completedToday(): drop tasks finished today
+        const last = (data.history || [])
+          .filter((h) => h.task_id === t.id)
+          .reduce((a, b) => (a && a.completed_at > b.completed_at ? a : b), null);
+        const doneToday = last && daysBetween(today, parseDate(last.completed_at.slice(0, 10))) === 0;
+        if (doneToday) continue;
+        if (days <= 7) { count++; if (days < 0) overdue = true; }
+      }
+      if (typeof setHealth === "function") setHealth("tasks", overdue ? "warn" : "ok");
+      return { count, warn: overdue };
+    } catch (e) { return null; }
+  }
+
+  // List icon for the app-switcher bar.
   const ICON =
     '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" ' +
     'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v9h14v-9"/><path d="M9.5 19v-5h5v5"/></svg>';
+    '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
 
-  registerApp({ id: "home", label: "Home", icon: ICON, mount, unmount });
+  registerApp({ id: "home", label: "Tasks", order: 10, icon: ICON, mount, unmount, badge });
 })();

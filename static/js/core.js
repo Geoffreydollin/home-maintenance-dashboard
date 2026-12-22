@@ -66,22 +66,57 @@ function closeOverlay() {
   document.getElementById("overlay").classList.add("hidden");
 }
 
-/* ---- App registry / shell ---------------------------------------------- */
+/* ---- Polling helper (shared) ------------------------------------------- */
+// Call fn() now and every ms; returns a handle with .stop(). Apps use this for
+// their own timers and store the handle so unmount() can stop it cleanly.
+function pollEvery(ms, fn) {
+  let id = null;
+  const tick = () => { try { fn(); } catch (e) { console.error("poll failed", e); } };
+  tick();
+  id = setInterval(tick, ms);
+  return { stop() { if (id) { clearInterval(id); id = null; } } };
+}
+
+/* ---- App registry / shell ----------------------------------------------
+   An app is a self-registering module that calls registerApp() with:
+     { id, label, icon, mount(root), unmount(),
+       order?,            // sort position in the app bar (default 100)
+       badge?(),          // returns {count} or {dot:true} or falsy -> app-bar pill
+       onShow?(), onHide?() }  // called around mount / unmount
+   All fields but id/label/mount are optional, so older apps keep working.
+   ------------------------------------------------------------------------ */
 const KioskApps = [];
 function registerApp(app) {
   KioskApps.push(app);
+}
+function appsInOrder() {
+  return [...KioskApps].sort(
+    (a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 
 const Shell = { current: null, root: null };
 const LAST_APP_KEY = "kiosk.lastApp";
 
+function mountFallback(app, err) {
+  // One broken app must never blank the whole kiosk.
+  console.error("mount failed for app", app && app.id, err);
+  Shell.root.innerHTML = "";
+  Shell.root.appendChild(el(`
+    <div class="app-scroll"><div class="view-wrap">
+      <div class="mount-error">
+        <div class="mount-error-title">This app couldn't load</div>
+        <div class="mount-error-sub">Pick another app above, or restart the dashboard.</div>
+      </div>
+    </div></div>`));
+}
+
 function switchApp(id) {
-  const app = KioskApps.find((a) => a.id === id) || KioskApps[0];
+  const app = appsInOrder().find((a) => a.id === id) || appsInOrder()[0];
   if (!app) return;
   if (Shell.current && Shell.current.id === app.id) return;
   if (Shell.current) {
-    try { Shell.current.unmount && Shell.current.unmount(); }
-    catch (e) { console.error("unmount failed", e); }
+    try { Shell.current.onHide && Shell.current.onHide(); } catch (e) { console.error("onHide failed", e); }
+    try { Shell.current.unmount && Shell.current.unmount(); } catch (e) { console.error("unmount failed", e); }
   }
   closeOverlay();
   Shell.root.innerHTML = "";
@@ -89,34 +124,140 @@ function switchApp(id) {
   document.querySelectorAll(".appbtn").forEach((b) =>
     b.classList.toggle("active", b.dataset.app === app.id));
   try { localStorage.setItem(LAST_APP_KEY, app.id); } catch (e) { /* kiosk storage may be off */ }
-  app.mount(Shell.root);
+  try {
+    app.mount(Shell.root);
+    try { app.onShow && app.onShow(); } catch (e) { console.error("onShow failed", e); }
+  } catch (e) {
+    mountFallback(app, e);
+  }
 }
 
 function renderAppBar() {
   const bar = document.getElementById("appbar");
   bar.innerHTML = "";
-  for (const app of KioskApps) {
+  const strip = el(`<div class="appbar-apps"></div>`);
+  for (const app of appsInOrder()) {
     const btn = el(`
       <button class="appbtn" data-app="${esc(app.id)}">
         <span class="appbtn-ico">${app.icon || ""}</span>
         <span class="appbtn-label">${esc(app.label)}</span>
+        <span class="appbtn-badge hidden"></span>
       </button>`);
     btn.addEventListener("click", () => switchApp(app.id));
-    bar.appendChild(btn);
+    strip.appendChild(btn);
   }
+  bar.appendChild(strip);
+  bar.appendChild(renderStatusZone());
+}
+
+/* ---- Ambient status zone (clock + overall health) ---------------------- */
+// Lives in the app bar, always visible regardless of which app is open.
+const Health = {};   // apps publish a status here for the overall dot
+function setHealth(key, level) {   // level: "ok" | "warn"
+  Health[key] = level;
+  updateHealthDot();
+}
+function updateHealthDot() {
+  const dot = document.getElementById("health-dot");
+  if (!dot) return;
+  const warn = Object.values(Health).some((v) => v === "warn");
+  dot.classList.toggle("warn", warn);
+  dot.classList.toggle("ok", !warn);
+}
+function renderStatusZone() {
+  const zone = el(`
+    <div class="appbar-status">
+      <button id="theme-toggle" class="status-btn" aria-label="Toggle brightness"></button>
+      <span id="health-dot" class="health-dot ok" aria-hidden="true"></span>
+      <div class="status-clock">
+        <span id="status-time" class="status-time"></span>
+        <span id="status-date" class="status-date"></span>
+      </div>
+    </div>`);
+  zone.querySelector("#theme-toggle").addEventListener("click", cycleThemeOverride);
+  zone.querySelector("#theme-toggle").innerHTML = THEME_ICON;
+  return zone;
+}
+function tickClock() {
+  const now = new Date();
+  const t = document.getElementById("status-time");
+  const d = document.getElementById("status-date");
+  if (t) t.textContent = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (d) d.textContent = now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  applyTimeOfDayTheme(now);
+}
+
+/* ---- App-bar badges ----------------------------------------------------- */
+// Poll each app's badge() so the bar doubles as an ambient status strip.
+async function refreshBadges() {
+  for (const app of KioskApps) {
+    if (!app.badge) continue;
+    let res = null;
+    try { res = await app.badge(); } catch (e) { res = null; }
+    const btn = document.querySelector(`.appbtn[data-app="${CSS.escape(app.id)}"]`);
+    if (!btn) continue;
+    const pill = btn.querySelector(".appbtn-badge");
+    if (!pill) continue;
+    if (res && (res.count > 0 || res.dot)) {
+      pill.classList.remove("hidden", "dot");
+      if (res.dot && !(res.count > 0)) { pill.classList.add("dot"); pill.textContent = ""; }
+      else pill.textContent = res.count > 99 ? "99+" : String(res.count);
+      pill.classList.toggle("warn", !!res.warn);
+    } else {
+      pill.classList.add("hidden");
+    }
+  }
+}
+
+/* ---- Time-of-day theming (day / dim / night) --------------------------- */
+// The shell sets data-mode on <html>; style.css maps it to the palette. A manual
+// override (status-zone button) wins until the next automatic boundary.
+const THEME_OVERRIDE_KEY = "kiosk.themeOverride";
+const THEME_ICON =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22' +
+  'M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>';
+let themeOverride = null;   // null = auto, else "day" | "dim" | "night"
+function autoModeFor(date) {
+  const h = date.getHours();
+  if (h >= 7 && h < 18) return "day";
+  if (h >= 18 && h < 22) return "dim";
+  return "night";
+}
+function applyTimeOfDayTheme(date) {
+  const mode = themeOverride || autoModeFor(date || new Date());
+  document.documentElement.setAttribute("data-mode", mode);
+}
+function cycleThemeOverride() {
+  const order = [null, "day", "dim", "night"];
+  const i = order.indexOf(themeOverride);
+  themeOverride = order[(i + 1) % order.length];
+  try {
+    if (themeOverride) localStorage.setItem(THEME_OVERRIDE_KEY, themeOverride);
+    else localStorage.removeItem(THEME_OVERRIDE_KEY);
+  } catch (e) { /* kiosk storage may be off */ }
+  applyTimeOfDayTheme(new Date());
+  toast(themeOverride ? `Brightness: ${themeOverride}` : "Brightness: auto");
 }
 
 function bootShell() {
   Shell.root = document.getElementById("app-root");
+  try { themeOverride = localStorage.getItem(THEME_OVERRIDE_KEY) || null; } catch (e) { /* ignore */ }
   renderAppBar();
   // Shared overlay: click the dimmed backdrop (not the card) to close.
   document.getElementById("overlay").addEventListener("click", (e) => {
     if (e.target.id === "overlay") closeOverlay();
   });
+  tickClock();
+  pollEvery(30 * 1000, tickClock);
+  refreshBadges();
+  pollEvery(60 * 1000, refreshBadges);
+
   let start = null;
   try { start = localStorage.getItem(LAST_APP_KEY); } catch (e) { /* ignore */ }
   if (!start || !KioskApps.some((a) => a.id === start)) {
-    start = KioskApps[0] && KioskApps[0].id;
+    start = appsInOrder()[0] && appsInOrder()[0].id;
   }
   if (start) switchApp(start);
 }

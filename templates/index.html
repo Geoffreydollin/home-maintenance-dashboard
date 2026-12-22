@@ -22,8 +22,10 @@
   <!-- Shared toast -------------------------------------------------------- -->
   <div id="toast" class="toast hidden"></div>
 
-  <!-- Shell first, then each app registers itself. -->
+  <!-- Shell first, then each app registers itself (bar order set by `order`). -->
   <script src="{{ url_for('static', filename='js/core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/osk.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app-home-overview.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-home.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-network.js') }}"></script>
 </body>

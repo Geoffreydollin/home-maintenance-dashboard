@@ -51,6 +51,23 @@
   --card-min: clamp(320px, 30vw, 460px);
 }
 
+/* Time-of-day modes (set on <html> by core.js). `day` keeps the base palette;
+   `dim` and `night` warm and darken it for an always-on wall panel in low light.
+   A manual override (status-zone button) can force any mode. */
+html[data-mode="dim"] {
+  --bg: #0b0c10; --bg-grad-1: #121520; --bg-grad-2: #0a0b10;
+  --text: #dfe3ea; --text-dim: #808996;
+}
+html[data-mode="night"] {
+  --bg: #050608; --bg-grad-1: #0a0c12; --bg-grad-2: #050608;
+  --bg-elevated: #12151d; --bg-card: #171b24; --bg-card-hi: #1f2430;
+  --text: #c6ccd6; --text-dim: #6e7684; --text-faint: #525a68;
+  --accent: #3aa6c9;
+}
+html[data-mode="night"] body { filter: brightness(0.82); }
+html[data-mode="dim"] body { filter: brightness(0.92); }
+body { transition: filter 0.6s ease, background-color 0.6s ease; }
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
@@ -80,12 +97,27 @@ body {
 .appbar {
   flex: 0 0 auto;
   display: flex;
-  gap: clamp(6px, 0.8vw, 12px);
+  align-items: center;
+  gap: clamp(8px, 1vw, 16px);
   padding: clamp(8px, 0.9vw, 14px) var(--pad);
   background: linear-gradient(180deg, #11141c, #0b0d12);
   border-bottom: 1px solid var(--border);
 }
+/* App buttons live in a scrollable strip so the bar survives many apps. */
+.appbar-apps {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: clamp(6px, 0.8vw, 12px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.appbar-apps::-webkit-scrollbar { display: none; }
 .appbtn {
+  position: relative;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: clamp(8px, 0.9vw, 12px);
@@ -109,6 +141,63 @@ body {
   box-shadow: 0 2px 12px rgba(74, 199, 240, 0.18), inset 0 0 0 1px rgba(74, 199, 240, 0.25);
 }
 .appbtn.active .appbtn-ico { color: var(--accent); opacity: 1; }
+
+/* Ambient badge pill on an app button (count or dot) */
+.appbtn-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  color: #06212b;
+  background: var(--accent);
+  border-radius: 20px;
+}
+.appbtn-badge.warn { background: var(--crit); color: #2a0608; }
+.appbtn-badge.dot {
+  min-width: 11px; width: 11px; height: 11px; padding: 0;
+  border: 2px solid #0b0d12;
+}
+.appbtn-badge.hidden { display: none; }
+
+/* ---- Ambient status zone (clock + health + brightness) ----------------- */
+.appbar-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  padding-left: clamp(8px, 1vw, 14px);
+  border-left: 1px solid var(--border);
+}
+.status-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: clamp(40px, 3.6vw, 48px); height: clamp(40px, 3.6vw, 48px);
+  color: var(--text-dim); background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  cursor: pointer; transition: color 0.12s ease, border-color 0.12s ease;
+}
+.status-btn:hover { color: var(--text); border-color: var(--border-hi); }
+.health-dot {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 0 0 rgba(69,217,154,0.5);
+}
+.health-dot.warn { background: var(--high); }
+.status-clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.status-time { font-size: var(--fs-nav); font-weight: 800; font-variant-numeric: tabular-nums; }
+.status-date { font-size: var(--fs-badge); color: var(--text-dim); font-weight: 600; }
+
+/* ---- Mount fallback (one broken app must not blank the kiosk) ----------- */
+.mount-error {
+  margin-top: clamp(24px, 6vw, 80px);
+  text-align: center; color: var(--text-dim);
+}
+.mount-error-title { font-size: var(--fs-card); font-weight: 800; color: var(--text); }
+.mount-error-sub { margin-top: 8px; font-size: var(--fs-meta); }
 
 /* Each app mounts into this; it fills the space under the app bar and lays its
    own top bar + scroll region out as a column. */
@@ -313,6 +402,82 @@ body {
 .card-complete:active { background: #16382a; }
 .card-complete .check { font-size: clamp(24px, 2.2vw, 32px); color: var(--good); line-height: 1; }
 
+/* ---- "Next up" hero card ----------------------------------------------- */
+.hero-card {
+  display: flex;
+  align-items: stretch;
+  margin-bottom: clamp(14px, 1.8vw, 26px);
+  background: linear-gradient(135deg, var(--bg-card-hi), #20252f);
+  border: 1px solid var(--border-hi);
+  border-left-width: 8px;
+  border-radius: calc(var(--radius) + 4px);
+  overflow: hidden;
+  box-shadow: 0 6px 22px rgba(0,0,0,0.38);
+}
+.hero-card.prio-critical { border-left-color: var(--crit); }
+.hero-card.prio-high     { border-left-color: var(--high); }
+.hero-card.prio-medium   { border-left-color: var(--med); }
+.hero-card.prio-low      { border-left-color: var(--low); }
+.hero-card.is-overdue {
+  border-color: rgba(242,84,91,0.6);
+  border-left-color: var(--overdue);
+  background: linear-gradient(135deg, #322024, #281a1e);
+}
+.hero-main { flex: 1; min-width: 0; padding: clamp(16px, 1.9vw, 28px) clamp(18px, 2vw, 30px); cursor: pointer; }
+.hero-eyebrow {
+  font-size: var(--fs-badge); font-weight: 800; text-transform: uppercase;
+  letter-spacing: 0.1em; color: var(--accent); margin-bottom: 6px;
+}
+.hero-title { font-size: clamp(24px, 2.6vw, 38px); font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
+.hero-meta { margin-top: clamp(8px, 1vw, 14px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.hero-meta .due { font-size: var(--fs-body); }
+.hero-complete { width: clamp(104px, 11vw, 150px); }
+.hero-complete .check { font-size: clamp(30px, 2.8vw, 44px); }
+
+/* ---- Completion delight (check burst) ---------------------------------- */
+.is-completing .check { animation: check-burst 0.4s ease-out; }
+@keyframes check-burst {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.7); filter: drop-shadow(0 0 10px rgba(69,217,154,0.9)); }
+  100% { transform: scale(1); }
+}
+
+/* ---- Sub-toggle (e.g. Upcoming grouping) ------------------------------- */
+.subtoggle {
+  display: inline-flex; gap: 6px; margin: 2px 2px clamp(8px, 1vw, 14px);
+  background: rgba(15,17,22,0.5); padding: 5px; border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+}
+.subtoggle-btn {
+  min-height: clamp(42px, 4.2vw, 50px); padding: 0 clamp(14px, 1.4vw, 22px);
+  font-size: var(--fs-nav); font-weight: 600; color: var(--text-dim);
+  background: transparent; border: none; border-radius: var(--radius); cursor: pointer;
+}
+.subtoggle-btn.active { color: #06212b; background: linear-gradient(180deg, #6fd4f3, var(--accent)); }
+
+/* ---- Progress strip + ring (Log view) ---------------------------------- */
+.progress-strip {
+  display: flex; align-items: center; gap: clamp(14px, 1.6vw, 22px);
+  background: linear-gradient(180deg, var(--bg-card), #1e222d);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: clamp(12px, 1.4vw, 20px) clamp(16px, 1.6vw, 24px);
+  margin-bottom: clamp(10px, 1.2vw, 16px);
+}
+.ring { flex: 0 0 auto; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: var(--border); stroke-width: 7; }
+.ring-fill { fill: none; stroke: var(--good); stroke-width: 7; stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s ease; }
+.ring-text { transform: rotate(90deg); transform-origin: 32px 32px; fill: var(--text);
+  font-size: 22px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+.progress-head { font-size: var(--fs-card); font-weight: 800; }
+.progress-sub { font-size: var(--fs-meta); color: var(--text-dim); margin-top: 2px; }
+
+/* ---- Snooze row (detail overlay) --------------------------------------- */
+.snooze-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: clamp(8px,1vw,14px); }
+.snooze-label { font-size: var(--fs-meta); color: var(--text-dim); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; }
+.snooze-btn { min-height: clamp(44px, 4.4vw, 54px); }
+
 /* ---- Overlay / detail -------------------------------------------------- */
 .overlay {
   position: fixed;
@@ -459,6 +624,65 @@ select.field {
 
 .net-grid { align-items: stretch; }
 
+/* ---- Network health strip ---------------------------------------------- */
+.net-health {
+  display: flex; align-items: stretch; flex-wrap: wrap; gap: clamp(10px, 1.2vw, 18px);
+  background: linear-gradient(180deg, var(--bg-card), #1e222d);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: clamp(12px, 1.3vw, 18px) clamp(16px, 1.6vw, 24px);
+  margin-bottom: clamp(10px, 1.2vw, 16px);
+}
+.net-stat { display: flex; flex-direction: column; justify-content: center; min-width: clamp(64px, 7vw, 92px); }
+.net-stat-n { font-size: clamp(28px, 3vw, 44px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.net-stat-n.good { color: var(--good); }
+.net-stat-n.warn { color: var(--high); }
+.net-stat-l { font-size: var(--fs-badge); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; margin-top: 2px; }
+.net-top {
+  margin-left: auto; display: flex; flex-direction: column; justify-content: center;
+  padding-left: clamp(12px, 1.4vw, 20px); border-left: 1px solid var(--border); text-align: right;
+}
+.net-top-name { font-size: var(--fs-card); font-weight: 700; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+.net-top-val { font-size: var(--fs-meta); font-weight: 800; color: var(--good); font-variant-numeric: tabular-nums; }
+
+/* ---- Top-talkers leaderboard ------------------------------------------- */
+.net-lb { margin-bottom: clamp(12px, 1.4vw, 20px); }
+.lb-row { display: flex; align-items: center; gap: clamp(10px, 1.2vw, 16px); margin: 7px 2px; }
+.lb-name { flex: 0 0 clamp(120px, 18vw, 240px); font-size: var(--fs-meta); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-bar { flex: 1 1 auto; height: clamp(12px, 1.3vw, 18px); background: var(--bg-card);
+  border: 1px solid var(--border); border-radius: 20px; overflow: hidden; }
+.lb-fill { height: 100%; background: linear-gradient(90deg, var(--med), var(--good));
+  border-radius: 20px; transition: width 0.5s ease; }
+.lb-val { flex: 0 0 auto; min-width: clamp(56px, 6vw, 80px); text-align: right;
+  font-size: var(--fs-meta); font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* ---- New-device highlight ---------------------------------------------- */
+.net-card.is-new { border-left-color: var(--accent); }
+.net-new {
+  display: inline-block; margin-left: 9px; vertical-align: middle;
+  font-size: var(--fs-badge); font-weight: 800; letter-spacing: 0.04em;
+  color: #06212b; background: var(--accent); border-radius: 20px; padding: 2px 9px;
+}
+
+/* ---- Collapsible offline section --------------------------------------- */
+.net-offline { margin-top: clamp(8px, 1vw, 14px); }
+.net-offline-head {
+  display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none;
+  font-size: var(--fs-section); font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--text-dim); padding: 10px 2px;
+}
+.net-offline-head::-webkit-details-marker { display: none; }
+.net-offline-head::before {
+  content: "\25B8"; display: inline-block; transition: transform 0.15s ease; color: var(--text-faint);
+}
+.net-offline[open] .net-offline-head::before { transform: rotate(90deg); }
+.net-offline-head .count {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
+  padding: 2px 11px; font-size: 13px; color: var(--text);
+}
+.net-offline-grid { margin-top: 4px; }
+
 .net-card {
   display: flex;
   align-items: center;
@@ -537,6 +761,129 @@ select.field {
   padding: 0 14px; font-size: var(--fs-meta); min-height: clamp(44px, 4.4vw, 54px);
 }
 .net-label-edit .btn { min-height: clamp(44px, 4.4vw, 54px); }
+
+/* ---- Burn-in mitigation (always-on panel) ------------------------------
+   Drift the static chrome a few pixels on a long, imperceptible cycle so no
+   element sits on the exact same pixels for hours. */
+@media (prefers-reduced-motion: no-preference) {
+  .appbar { animation: burnin-drift 149s ease-in-out infinite alternate; }
+  .ov-clock { animation: burnin-drift 173s ease-in-out infinite alternate; }
+}
+@keyframes burnin-drift {
+  from { transform: translate(0, 0); }
+  to   { transform: translate(3px, 2px); }
+}
+
+/* ---- Optimistic completion (card fades out on tap) --------------------- */
+.card.is-completing {
+  opacity: 0.3;
+  transform: scale(0.97);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.card-complete:active { background: #16382a; }
+
+/* ---- On-screen keyboard ------------------------------------------------- */
+.osk {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(10px, 1.5vh, 22px);
+  transform: translateX(-50%);
+  width: min(880px, 96vw);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 0.8vh, 10px);
+  padding: clamp(10px, 1.4vw, 18px);
+  background: linear-gradient(180deg, var(--bg-elevated), #12151d);
+  border: 1px solid var(--border-hi);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  z-index: 90;
+}
+.osk.hidden { display: none; }
+.osk-row { display: flex; gap: clamp(5px, 0.7vw, 9px); justify-content: center; }
+.osk-key {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: clamp(48px, 5.2vw, 64px);
+  font-size: clamp(16px, 1.5vw, 22px);
+  font-weight: 700;
+  color: var(--text);
+  background: var(--bg-card-hi);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.08s ease, filter 0.08s ease;
+}
+.osk-key:active { filter: brightness(1.25); }
+.osk-key.active { background: var(--accent); color: #06212b; }
+.osk-wide { flex: 1.5 1 0; }
+.osk-space { flex: 5 1 0; color: var(--text-dim); font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.08em; }
+.osk-done { background: linear-gradient(180deg, #1f4a35, #163a28); border-color: #2c5a41; color: #b6f3d4; }
+/* Nudge a centered overlay up a little when the keyboard is showing. */
+body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 36px); }
+
+/* ---- Home overview (glance landing) ------------------------------------ */
+.ov-scroll { display: flex; }
+.ov-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(24px, 4vh, 56px);
+  padding: clamp(16px, 3vh, 48px) 0;
+}
+.ov-clock { text-align: center; line-height: 1.02; }
+.ov-time {
+  font-size: clamp(64px, 13vw, 180px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.ov-date {
+  margin-top: clamp(4px, 1vh, 12px);
+  font-size: clamp(20px, 2.6vw, 38px);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.ov-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--gap);
+  width: min(1100px, 100%);
+  margin: 0 auto;
+}
+.ov-tile {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1vh, 14px);
+  padding: clamp(18px, 2vw, 30px);
+  background: linear-gradient(180deg, var(--bg-card), #1e222d);
+  border: 1px solid var(--border);
+  border-left-width: 6px;
+  border-left-color: var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  cursor: pointer;
+  color: var(--text);
+  transition: transform 0.08s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.ov-tile:hover { border-color: var(--border-hi); box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+.ov-tile:active { transform: scale(0.992); }
+.ov-tile.warn { border-left-color: var(--crit); }
+.ov-tile-head { display: flex; align-items: center; gap: 10px; color: var(--text-dim); }
+.ov-tile-ico { display: inline-flex; color: var(--accent); }
+.ov-tile.warn .ov-tile-ico { color: var(--crit); }
+.ov-tile-title {
+  font-size: var(--fs-section); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.ov-stat { font-size: clamp(44px, 5vw, 72px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.ov-stat.warn { color: var(--crit); }
+.ov-stat-label { font-size: var(--fs-body); color: var(--text-dim); margin-top: -2px; }
+.ov-tile-note { font-size: var(--fs-meta); color: var(--text); margin-top: 4px; }
+.ov-tile-note.dim { color: var(--text-faint); }
 
 /* On narrow panels (e.g. the old 1024x600) tighten the nav a touch. */
 @media (max-width: 1100px) {
