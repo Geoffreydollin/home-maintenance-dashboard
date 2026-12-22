@@ -60,16 +60,18 @@ MDNS_TYPES = [
     "_hap._tcp.local.", "_homekit._tcp.local.", "_http._tcp.local.",
     "_workstation._tcp.local.", "_smb._tcp.local.", "_afpovertcp._tcp.local.",
     "_device-info._tcp.local.", "_googlezone._tcp.local.", "_amzn-wplay._tcp.local.",
+    "_ssh._tcp.local.", "_sftp-ssh._tcp.local.", "_rfb._tcp.local.",
 ]
 
-# Ordered (substring -> kind) rules applied to mDNS service types + SSDP hints.
+# Ordered (substring -> kind) rules of STRONG service signals. These win over
+# vendor. Weak/ambiguous signals (e.g. _spotify-connect, which runs on PCs,
+# phones and speakers alike) are handled after vendor -- see kind_from().
 _KIND_RULES = [
     ("_googlecast", "Media / Cast"),
     ("amzn-wplay", "Media / Fire TV"),
     ("_airplay", "Apple / AirPlay"),
     ("_raop", "AirPlay speaker"),
     ("_sonos", "Speaker"),
-    ("_spotify-connect", "Speaker"),
     ("_printer", "Printer"),
     ("_ipp", "Printer"),
     ("_pdl-datastream", "Printer"),
@@ -82,11 +84,27 @@ _KIND_RULES = [
     ("_workstation", "Computer"),
     ("_smb", "Computer"),
     ("_afpovertcp", "Computer"),
+    ("_ssh", "Computer"),
+    ("_sftp-ssh", "Computer"),
+    ("_rfb", "Computer"),
 ]
 
-# Vendor-name hints used only when services didn't already classify the device.
+# Weak service signals: considered only after vendor, so a PC advertising e.g.
+# Spotify Connect isn't labelled a speaker when its vendor says "computer".
+_WEAK_KIND_RULES = [
+    ("_spotify-connect", "Speaker"),
+]
+
+# Vendor-name hints used when no STRONG service signal classified the device.
 _VENDOR_KIND = [
     ("raspberry", "Computer"),
+    ("asustek", "Computer"),
+    ("micro-star", "Computer"),
+    ("gigabyte", "Computer"),
+    ("asrock", "Computer"),
+    ("dell", "Computer"),
+    ("hewlett", "Computer"),
+    ("lenovo", "Computer"),
     ("eero", "Router / Gateway"),
     ("ubiquiti", "Router / Gateway"),
     ("netgear", "Router / Gateway"),
@@ -165,7 +183,12 @@ def parse_ip_neigh(text: str) -> list[dict]:
 
 
 def kind_from(services, ssdp_hints: str = "", vendor: str = "") -> str:
-    """Best-effort device category from mDNS services / SSDP hints / vendor."""
+    """Best-effort device category from mDNS services / SSDP hints / vendor.
+
+    Order: strong service signals -> vendor -> weak service signals. Keeping
+    weak signals (Spotify Connect, etc.) below vendor means a PC that only
+    advertises Spotify isn't mislabelled a speaker.
+    """
     hay = " ".join(sorted(services or [])).lower() + " " + (ssdp_hints or "").lower()
     for needle, kind in _KIND_RULES:
         if needle in hay:
@@ -173,6 +196,9 @@ def kind_from(services, ssdp_hints: str = "", vendor: str = "") -> str:
     v = (vendor or "").lower()
     for needle, kind in _VENDOR_KIND:
         if needle in v:
+            return kind
+    for needle, kind in _WEAK_KIND_RULES:
+        if needle in hay:
             return kind
     return "Device"
 

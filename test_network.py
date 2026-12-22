@@ -94,6 +94,20 @@ class TestKindFrom(unittest.TestCase):
             "Media / Cast",
         )
 
+    def test_ssh_is_computer(self):
+        self.assertEqual(network.kind_from(["_ssh._tcp.local."]), "Computer")
+
+    def test_spotify_alone_is_speaker(self):
+        # Weak signal, no vendor help -> treat as a speaker.
+        self.assertEqual(network.kind_from(["_spotify-connect._tcp.local."], "", ""), "Speaker")
+
+    def test_spotify_with_pc_vendor_is_computer(self):
+        # A PC advertising Spotify Connect should not be mislabelled a speaker.
+        self.assertEqual(
+            network.kind_from(["_spotify-connect._tcp.local."], "", "ASUSTek COMPUTER"),
+            "Computer",
+        )
+
 
 class TestFriendlyAndHost(unittest.TestCase):
     def test_friendly_prefers_fn(self):
