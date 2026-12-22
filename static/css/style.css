@@ -76,6 +76,49 @@ body {
   user-select: none;
 }
 
+/* ---- App switcher bar -------------------------------------------------- */
+.appbar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: clamp(6px, 0.8vw, 12px);
+  padding: clamp(8px, 0.9vw, 14px) var(--pad);
+  background: linear-gradient(180deg, #11141c, #0b0d12);
+  border-bottom: 1px solid var(--border);
+}
+.appbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(8px, 0.9vw, 12px);
+  min-height: clamp(50px, 5vw, 64px);
+  padding: 0 clamp(16px, 1.7vw, 28px);
+  font-size: var(--fs-nav);
+  font-weight: 700;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.appbtn:hover { color: var(--text); border-color: var(--border-hi); }
+.appbtn .appbtn-ico { display: inline-flex; align-items: center; opacity: 0.9; }
+.appbtn.active {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--bg-card-hi), var(--bg-card));
+  border-color: var(--accent);
+  box-shadow: 0 2px 12px rgba(74, 199, 240, 0.18), inset 0 0 0 1px rgba(74, 199, 240, 0.25);
+}
+.appbtn.active .appbtn-ico { color: var(--accent); opacity: 1; }
+
+/* Each app mounts into this; it fills the space under the app bar and lays its
+   own top bar + scroll region out as a column. */
+#app-root {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* ---- Top bar ----------------------------------------------------------- */
 .topbar {
   flex: 0 0 auto;
@@ -128,8 +171,8 @@ body {
 }
 .navbtn.icon { font-size: clamp(22px, 2vw, 28px); padding: 0 clamp(12px, 1.2vw, 18px); }
 
-/* ---- Main scroll region ------------------------------------------------ */
-#main {
+/* ---- Main scroll region (shared by all apps) --------------------------- */
+.app-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -138,8 +181,8 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
-#main::-webkit-scrollbar { width: 10px; }
-#main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+.app-scroll::-webkit-scrollbar { width: 10px; }
+.app-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
 
 /* Constrain line length on very wide screens but still allow the grid room */
 .view-wrap { max-width: 1700px; margin: 0 auto; }
