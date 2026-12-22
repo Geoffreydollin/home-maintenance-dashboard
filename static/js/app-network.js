@@ -97,7 +97,8 @@
     }
 
     wrap.appendChild(el(`<div class="net-foot">
-      Activity = presence &amp; announcements (mDNS/SSDP) and reachability, not bandwidth.
+      <b>Active</b> = announced itself recently (mDNS/SSDP). An online-but-quiet device
+      shows as <b>Idle</b> — we can see it's present, not how much data it's using.
       Per-device data usage is a planned next step.
     </div>`));
 

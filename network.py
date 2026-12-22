@@ -164,10 +164,6 @@ def parse_ip_neigh(text: str) -> list[dict]:
     return rows
 
 
-# Neighbor states that mean the device exchanged traffic very recently.
-_ACTIVE_STATES = {"REACHABLE", "DELAY", "PROBE"}
-
-
 def kind_from(services, ssdp_hints: str = "", vendor: str = "") -> str:
     """Best-effort device category from mDNS services / SSDP hints / vendor."""
     hay = " ".join(sorted(services or [])).lower() + " " + (ssdp_hints or "").lower()
@@ -330,14 +326,16 @@ class Monitor:
             time.sleep(NEIGH_POLL_SEC)
 
     def _poll_neigh_once(self):
+        # The neighbor table drives *presence* (online/idle), not *activity*.
+        # We can't tell an organically-reachable device from one that only just
+        # answered our own discovery ping, so counting reachability as activity
+        # would mark everything "active" after each sweep. "Active" is reserved
+        # for device-initiated chatter (mDNS/SSDP announcements) instead.
         out = subprocess.run(
             ["ip", "neigh", "show"], capture_output=True, text=True, timeout=10
         ).stdout
         for row in parse_ip_neigh(out):
-            self._touch(
-                row["mac"], ip=row["ip"],
-                active=row["state"].upper() in _ACTIVE_STATES,
-            )
+            self._touch(row["mac"], ip=row["ip"], active=False)
 
     # ---- active sweep ----------------------------------------------------- #
     def _local_hosts(self):
