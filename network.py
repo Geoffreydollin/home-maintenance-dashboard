@@ -264,10 +264,15 @@ class Monitor:
         # first_seen row for every MAC ever seen; drop those unlabeled rows so
         # they aren't carried forward (they're the unbounded-growth vector). The
         # on-disk file is rewritten to match the next time a label is set.
+        _raw_persist = netstore.load() or {}
         self._persist = {
-            m: e for m, e in (netstore.load() or {}).items()
+            m: e for m, e in _raw_persist.items()
             if isinstance(e, dict) and (e.get("label") or "").strip()
         }
+        # If loading dropped any legacy unlabeled rows, rewrite the file once at
+        # startup (in start(), not here, to keep construction/import side-effect
+        # free) so the on-disk store reflects the labeled-only model.
+        self._persist_dirty = len(self._persist) != len(_raw_persist)
         self._started = False
         self._zc = None
         self.eero_ok = False                      # true once eero data is live
@@ -281,6 +286,13 @@ class Monitor:
         if self._started:
             return
         self._started = True
+        # One-time heal: shrink a legacy store that held unlabeled rows.
+        if self._persist_dirty:
+            try:
+                netstore.save(self._persist)
+            except Exception as exc:
+                print(f"[network] persist cleanup failed: {exc!r}")
+            self._persist_dirty = False
         if self.sample_mode:
             self._load_sample()
             return
