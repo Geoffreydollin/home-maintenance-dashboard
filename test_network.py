@@ -1,8 +1,14 @@
 """Unit tests for network.py pure helpers (no threads / no sockets)."""
 
 import unittest
+from unittest import mock
 
 import network
+
+
+def _mac(i):
+    """A unique, valid, locally-administered MAC for the i-th synthetic device."""
+    return f"02:00:00:{(i >> 16) & 0xFF:02x}:{(i >> 8) & 0xFF:02x}:{i & 0xFF:02x}"
 
 
 class TestNormalizeMac(unittest.TestCase):
@@ -127,6 +133,58 @@ class TestFriendlyAndHost(unittest.TestCase):
         self.assertEqual(network._display_host("Movie-Room.local."), "Movie-Room")
         self.assertEqual(network._display_host("nas.LOCAL"), "nas")
         self.assertEqual(network._display_host(""), "")
+
+
+class TestRegistryCaps(unittest.TestCase):
+    """Flood guards: bounded memory + disk writes only for labeled devices."""
+
+    def _monitor(self):
+        # A bare collector with no persisted state and no real pings/disk I/O.
+        with mock.patch.object(network.netstore, "load", return_value={}):
+            return network.Monitor()
+
+    def test_discovery_does_not_persist(self):
+        mon = self._monitor()
+        with mock.patch.object(network.netstore, "save") as save:
+            mon._touch(_mac(1), ip="10.0.0.1")
+            mon._touch(_mac(1), ip="10.0.0.1")  # second sighting, same MAC
+        self.assertIn(_mac(1), mon.devices)
+        self.assertNotIn(_mac(1), mon._persist)   # unlabeled -> never on disk
+        save.assert_not_called()
+
+    def test_label_persists_then_clears(self):
+        mon = self._monitor()
+        mon._touch(_mac(2), ip="10.0.0.2")
+        with mock.patch.object(network.netstore, "save") as save:
+            self.assertTrue(mon.set_label(_mac(2), "Kitchen speaker"))
+            self.assertEqual(mon._persist[_mac(2)]["label"], "Kitchen speaker")
+            self.assertTrue(mon.set_label(_mac(2), ""))     # clear it
+            self.assertNotIn(_mac(2), mon._persist)         # pruned from disk
+        self.assertEqual(save.call_count, 2)
+
+    def test_load_prunes_unlabeled_persist(self):
+        stored = {
+            _mac(1): {"first_seen": "2020-01-01T00:00:00", "label": "Office PC"},
+            _mac(2): {"first_seen": "2020-01-02T00:00:00", "label": ""},   # unlabeled
+            _mac(3): {"first_seen": "2020-01-03T00:00:00"},                # legacy row
+        }
+        with mock.patch.object(network.netstore, "load", return_value=stored):
+            mon = network.Monitor()
+        self.assertEqual(list(mon._persist), [_mac(1)])   # only the labeled one
+
+    def test_device_cap_bounds_registry(self):
+        mon = self._monitor()
+        for i in range(network.MAX_DEVICES + 50):
+            mon._touch(_mac(i), ip=f"10.1.{i // 256}.{i % 256}")
+        self.assertEqual(len(mon.devices), network.MAX_DEVICES)
+        self.assertTrue(mon._cap_warned)
+
+    def test_pending_cap_bounds_buffer(self):
+        mon = self._monitor()
+        mon._ping = lambda ip: None   # never actually ping in a test
+        for i in range(network.MAX_PENDING + 50):
+            mon._meta_for_ip(f"10.2.{i // 256}.{i % 256}", service="_x._tcp.local.")
+        self.assertLessEqual(len(mon.pending_meta), network.MAX_PENDING)
 
 
 if __name__ == "__main__":

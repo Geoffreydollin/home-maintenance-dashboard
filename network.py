@@ -50,6 +50,12 @@ SWEEP_INTERVAL_SEC = 180
 EERO_WINDOW_HOURS = 24           # per-device data-usage window we report
 EERO_MIN_REFRESH_SEC = 15        # don't hit eero's cloud more often than this
 
+# Hard caps so a device spoofing many MACs/IPs on the LAN can't exhaust memory
+# or the SD card. The registry is rebuilt live each run, so dropping overflow is
+# harmless; real home networks are far below these.
+MAX_DEVICES = 1024               # most in-memory device records we keep
+MAX_PENDING = 512                # most IPs buffered awaiting MAC resolution
+
 # Gentle active discovery over the Pi's own /24 (not the whole /22) so quiet
 # devices still show up. Opt out with NETWORK_ACTIVE_SWEEP=0.
 ACTIVE_SWEEP = os.environ.get("NETWORK_ACTIVE_SWEEP", "1") != "0"
@@ -254,12 +260,20 @@ class Monitor:
         self.ip_to_mac: dict[str, str] = {}
         self.pending_meta: dict[str, dict] = {}  # ip -> metadata awaiting a MAC
         self.events = deque(maxlen=500)          # (epoch, mac) activity pings
-        self._persist = netstore.load()          # mac -> {first_seen, label}
+        # Keep only *labeled* persisted entries. Older builds also stored a
+        # first_seen row for every MAC ever seen; drop those unlabeled rows so
+        # they aren't carried forward (they're the unbounded-growth vector). The
+        # on-disk file is rewritten to match the next time a label is set.
+        self._persist = {
+            m: e for m, e in (netstore.load() or {}).items()
+            if isinstance(e, dict) and (e.get("label") or "").strip()
+        }
         self._started = False
         self._zc = None
         self.eero_ok = False                      # true once eero data is live
         self.eero_ts = 0.0                         # epoch of last successful pull
         self._eero_busy = False                    # a refresh is in flight
+        self._cap_warned = False                   # logged the device-cap hit once
         self.sample_mode = shutil.which("ip") is None
 
     # ---- lifecycle -------------------------------------------------------- #
@@ -294,6 +308,14 @@ class Monitor:
         with self.lock:
             dev = self.devices.get(mac)
             if dev is None:
+                # Flood guard: once the registry is full, ignore brand-new MACs.
+                # Known devices (already in the dict) keep updating.
+                if len(self.devices) >= MAX_DEVICES:
+                    if not self._cap_warned:
+                        print(f"[network] device cap {MAX_DEVICES} reached; "
+                              f"ignoring further new MACs")
+                        self._cap_warned = True
+                    return
                 first = self._persist.get(mac, {}).get("first_seen")
                 first_epoch = now
                 dev = {
@@ -316,7 +338,9 @@ class Monitor:
                     "last_active": 0.0,
                 }
                 self.devices[mac] = dev
-                self._remember(mac, dev)
+                # NOTE: do NOT persist on discovery. Only user-labeled devices
+                # are written to disk (see _remember / set_label), so a flood of
+                # new/spoofed MACs never triggers a disk rewrite.
             dev["last_seen"] = now
             if ip and self._is_better_ip(dev["ip"], ip):
                 dev["ip"] = ip
@@ -357,11 +381,20 @@ class Monitor:
         return candidate != current
 
     def _remember(self, mac, dev):
-        """Persist stable first_seen + label for this mac."""
-        self._persist[mac] = {
-            "first_seen": dev["first_seen_iso"],
-            "label": dev.get("label", ""),
-        }
+        """Persist ONLY user-labeled devices (their first_seen + label).
+
+        An unlabeled device carries nothing worth keeping across restarts (its
+        live state is rebuilt by scanning), so it is never written to disk --
+        that bounds network_devices.json to the handful of devices you've named
+        and removes the per-new-MAC disk rewrite a spoofing flood could abuse.
+        """
+        label = (dev.get("label") or "").strip()
+        if label:
+            self._persist[mac] = {"first_seen": dev["first_seen_iso"], "label": label}
+        elif mac in self._persist:
+            del self._persist[mac]          # label cleared -> stop persisting it
+        else:
+            return                          # nothing to store or remove; no write
         try:
             netstore.save(self._persist)
         except Exception as exc:
@@ -372,15 +405,24 @@ class Monitor:
         mac = self.ip_to_mac.get(ip)
         if mac:
             self._touch(mac, ip=ip, **meta)
-        else:
-            buf = self.pending_meta.setdefault(ip, {"services": set()})
-            if meta.get("service"):
-                buf["services"].add(meta["service"])
-            for k in ("hostname", "ssdp_hint", "kind", "friendly"):
-                if meta.get(k):
-                    buf[k] = meta[k]
-            buf["active"] = buf.get("active") or meta.get("active", False)
+            return
+        is_new = ip not in self.pending_meta
+        if is_new and len(self.pending_meta) >= MAX_PENDING:
+            # Buffer is full of unresolved IPs (possibly a spoofing flood); drop
+            # the oldest so genuine new devices can still get in. Bounds both the
+            # dict and the pings below.
+            self.pending_meta.pop(next(iter(self.pending_meta)), None)
+        buf = self.pending_meta.setdefault(ip, {"services": set()})
+        if meta.get("service"):
+            buf["services"].add(meta["service"])
+        for k in ("hostname", "ssdp_hint", "kind", "friendly"):
+            if meta.get(k):
+                buf[k] = meta[k]
+        buf["active"] = buf.get("active") or meta.get("active", False)
+        if is_new:
             # Nudge the neighbor table so the next poll learns this IP's MAC.
+            # Only on first sighting, so repeat announcements can't make us ping
+            # the same (possibly spoofed) IP in a loop.
             self._ping(ip)
 
     def _flush_pending(self):
