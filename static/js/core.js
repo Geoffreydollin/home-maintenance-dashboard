@@ -254,12 +254,12 @@ function bootShell() {
   refreshBadges();
   pollEvery(60 * 1000, refreshBadges);
 
-  let start = null;
-  try { start = localStorage.getItem(LAST_APP_KEY); } catch (e) { /* ignore */ }
-  if (!start || !KioskApps.some((a) => a.id === start)) {
-    start = appsInOrder()[0] && appsInOrder()[0].id;
-  }
-  if (start) switchApp(start);
+  // Always cold-boot to the first app (the Home overview, order 0) so the wall
+  // returns to the glance screen after every reboot / deploy, regardless of
+  // which app was last open. switchApp still records the last app for anything
+  // that wants it, but boot no longer restores it.
+  const first = appsInOrder()[0];
+  if (first) switchApp(first.id);
 }
 
 // App modules load after this file and register at parse time; DOMContentLoaded

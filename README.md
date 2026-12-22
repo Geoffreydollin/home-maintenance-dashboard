@@ -160,6 +160,34 @@ skip the restart and just reload, but the kiosk Chromium caches little, so a qui
 
 ---
 
+## Power schedule (screen off overnight)
+
+The wall panel can turn itself off overnight to save power. Because the kiosk
+runs under **cage** (a wlroots compositor) on the full KMS driver,
+`vcgencmd display_power` is a no-op — the display has to be switched off through
+the compositor, so this needs a small one-time tool install:
+
+```bash
+sudo apt install -y wlr-randr     # or: wlopm
+```
+
+[`deploy/display-power.sh`](deploy/display-power.sh) then turns the HDMI output
+off/on (`display-power.sh off` / `on`), auto-detecting cage's Wayland socket and
+output. Schedule it from the **pi user's crontab** (no root needed):
+
+```bash
+crontab -e
+# add:
+0 23 * * * /home/pi/home-dashboard/deploy/display-power.sh off
+0 7  * * * /home/pi/home-dashboard/deploy/display-power.sh on
+```
+
+That blanks the screen 23:00–07:00. The backend keeps running; only the display
+sleeps. Adjust the hours to taste. (Touch input does not wake it — the schedule
+is what turns it back on.)
+
+---
+
 ## Backups
 
 Your live state is `data/tasks.json` (tasks + completion history). It's gitignored
