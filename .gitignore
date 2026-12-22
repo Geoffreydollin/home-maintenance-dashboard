@@ -5,12 +5,15 @@
 data/tasks.json
 data/.tmp-*
 
-# Network Monitor device store (personal: MACs/IPs/hostnames). Per-Pi, private
-# backup only -- never the public repo.
+# Network Monitor device store (personal: MACs/IPs/hostnames). LOCAL to each Pi.
+# Not committed, and not pushed to any backup remote -- it rebuilds itself from a
+# live scan, so there's nothing to restore.
 data/network_devices.json
 
-# eero session token (as sensitive as an account password). Created by
-# eero_login.py; per-Pi, private backup only -- never the public repo.
+# eero session token -- as sensitive as an account password. LOCAL to each Pi:
+# never commit it and never push it to ANY remote (a "private" repo still puts a
+# credential in a remote's history forever). If lost, just re-run eero_login.py.
+# backup.sh deliberately backs up only tasks.json -- keep it that way.
 data/eero_token.json
 
 # --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---

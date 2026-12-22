@@ -1,0 +1,25 @@
+# Home Maintenance Dashboard -- scoped passwordless sudo.
+#
+# Grants the kiosk user passwordless control of ONLY this project's own systemd
+# services, so update.sh and eero_login.py can restart them unattended. Every
+# other sudo command falls back to requiring the account password.
+#
+# This deliberately replaces the Raspberry Pi OS default blanket rule
+# ("<user> ALL=(ALL) NOPASSWD:ALL" in /etc/sudoers.d/010-pi-nopasswd), under
+# which any code running as the kiosk user is instantly root. setup.sh installs
+# this file (validated with `visudo -c`) and disables that blanket rule only
+# when the account has a usable password, so you can never be locked out.
+#
+# Installed to /etc/sudoers.d/home-dashboard (mode 0440). Exact command matches
+# only -- no wildcards -- so the grant can't be widened by crafted arguments.
+__USER__ ALL=(root) NOPASSWD: \
+    /usr/bin/systemctl restart home-dashboard.service, \
+    /usr/bin/systemctl restart home-dashboard-kiosk.service, \
+    /usr/bin/systemctl restart home-dashboard, \
+    /usr/bin/systemctl restart home-dashboard-kiosk, \
+    /usr/bin/systemctl start home-dashboard.service, \
+    /usr/bin/systemctl stop home-dashboard.service, \
+    /usr/bin/systemctl start home-dashboard-kiosk.service, \
+    /usr/bin/systemctl stop home-dashboard-kiosk.service, \
+    /usr/bin/systemctl status home-dashboard.service, \
+    /usr/bin/systemctl status home-dashboard-kiosk.service

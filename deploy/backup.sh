@@ -15,6 +15,12 @@
 set -euo pipefail
 
 APPDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# SECURITY: back up ONLY tasks.json. Never add data/eero_token.json (an
+# account-equivalent credential) or data/network_devices.json (personal MAC/IP
+# inventory) here -- the git layer below pushes whatever lands in $BACKUP_DIR to
+# a remote, and a credential pushed to any remote is a credential leaked. The
+# token is cheap to recreate with eero_login.py; the device store self-rebuilds.
 SRC="$APPDIR/data/tasks.json"
 
 # ---- Defaults (overridable in deploy/backup.conf) ------------------------- #

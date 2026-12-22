@@ -91,6 +91,35 @@ fi
 echo "==> Setting boot target to console (cage provides the display)..."
 sudo systemctl set-default multi-user.target
 
+# --------------------------------------------------------------------------- #
+# 5. Scope passwordless sudo to just this project's services
+# --------------------------------------------------------------------------- #
+# Raspberry Pi OS ships "<user> ALL=(ALL) NOPASSWD:ALL", so anything running as
+# the kiosk user is instantly root. Narrow that to only the systemctl commands
+# the dashboard needs. Done last so the rest of setup still had full sudo.
+echo "==> Scoping passwordless sudo to the dashboard's services..."
+SUDOERS_DST="/etc/sudoers.d/home-dashboard"
+sed -e "s#__USER__#${RUN_USER}#g" "$APPDIR/deploy/sudoers-home-dashboard" \
+  | sudo tee "$SUDOERS_DST" >/dev/null
+sudo chmod 0440 "$SUDOERS_DST"
+if sudo visudo -c >/dev/null; then
+  BLANKET="/etc/sudoers.d/010-pi-nopasswd"
+  # Only disable the blanket rule if the account has a usable password (status
+  # "P"), so a scoping mistake can never lock you out of sudo entirely.
+  if [ -f "$BLANKET" ] && sudo passwd -S "$RUN_USER" 2>/dev/null | grep -q " P "; then
+    sudo mv "$BLANKET" "/root/$(basename "$BLANKET").disabled"
+    echo "    scoped sudo installed; blanket NOPASSWD rule disabled"
+    echo "    (backup at /root/$(basename "$BLANKET").disabled -- restore to revert)"
+  else
+    echo "    scoped sudo installed alongside the existing blanket rule."
+    echo "    Leaving the blanket rule in place: set a password for '${RUN_USER}'"
+    echo "    (sudo passwd ${RUN_USER}), then re-run setup.sh to fully scope it."
+  fi
+else
+  echo "    sudoers validation FAILED -- removing the scoped file, no change made." >&2
+  sudo rm -f "$SUDOERS_DST"
+fi
+
 echo
 echo "============================================================"
 echo " Setup complete."

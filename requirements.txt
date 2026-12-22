@@ -1,4 +1,5 @@
 Flask==3.1.0
-# mDNS/Bonjour discovery for the Network Monitor app. Ranged (not pinned) because
-# it ships arch-specific wheels and releases often; any modern 0.13x+ is fine.
-zeroconf>=0.132,<1.0
+# mDNS/Bonjour discovery for the Network Monitor app. Pinned (not ranged) so a
+# deploy can't silently pull a newer/compromised release -- pip still resolves
+# the correct arch-specific wheel for a pinned version. Bump deliberately.
+zeroconf==0.154.1
