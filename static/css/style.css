@@ -490,7 +490,25 @@ select.field {
   letter-spacing: 0.04em; font-weight: 700; }
 .netsignals { color: var(--accent); font-size: var(--fs-badge); font-weight: 700; }
 
-.net-side { flex: 0 0 auto; }
+/* Wired / Wi-Fi chip (from eero) */
+.net-conn {
+  font-size: var(--fs-badge); font-weight: 700; letter-spacing: 0.02em;
+  color: var(--text-dim); border: 1px solid var(--border); border-radius: 20px;
+  padding: 2px 9px; white-space: nowrap;
+}
+.net-conn.wired { color: var(--med); border-color: rgba(79,142,247,0.35); }
+
+.net-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+
+/* Live per-device data rate (from eero) */
+.net-traffic {
+  display: inline-flex; align-items: baseline; gap: 8px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.net-traffic .rate { font-size: var(--fs-meta); font-weight: 800; }
+.net-traffic .rate.down { color: var(--good); }
+.net-traffic .rate.up   { color: var(--accent); }
+.net-traffic .unit { font-size: var(--fs-badge); color: var(--text-faint); font-weight: 700; }
 
 /* Status pill (also reused in the device detail overlay) */
 .netstatus {

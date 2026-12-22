@@ -9,6 +9,10 @@ data/.tmp-*
 # backup only -- never the public repo.
 data/network_devices.json
 
+# eero session token (as sensitive as an account password). Created by
+# eero_login.py; per-Pi, private backup only -- never the public repo.
+data/eero_token.json
+
 # --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---
 deploy/backup.conf
 home-dashboard-backups/

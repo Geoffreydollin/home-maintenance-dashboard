@@ -51,8 +51,28 @@
     return bits.join(" · ");
   }
 
+  function fmtRate(v) {
+    return (v || 0).toFixed(1);
+  }
+
+  function connChip(dev) {
+    if (dev.conn === "wifi") return `<span class="net-conn">Wi\u2011Fi</span>`;
+    if (dev.conn === "wired") return `<span class="net-conn wired">Wired</span>`;
+    return "";
+  }
+
+  function traffic(dev) {
+    const d = dev.down_mbps || 0;
+    const u = dev.up_mbps || 0;
+    if (dev.status === "offline" || d + u < 0.05) return "";
+    return `<span class="net-traffic" title="live data rate (from eero)">` +
+      `<span class="rate down">\u2193 ${fmtRate(d)}</span>` +
+      `<span class="rate up">\u2191 ${fmtRate(u)}</span>` +
+      `<span class="unit">Mbps</span></span>`;
+  }
+
   function deviceCard(dev) {
-    const activity = dev.activity > 0
+    const activity = (!summary.eero && dev.activity > 0)
       ? `<span class="netsignals" title="recent announcements">${dev.activity} signal${dev.activity === 1 ? "" : "s"}</span>`
       : "";
     const card = el(`
@@ -62,10 +82,11 @@
           <div class="net-sub">${esc(subtitle(dev))}</div>
           <div class="net-meta">
             <span class="net-kind">${esc(dev.kind)}</span>
+            ${connChip(dev)}
             ${activity}
           </div>
         </div>
-        <div class="net-side">${statusPill(dev)}</div>
+        <div class="net-side">${statusPill(dev)}${traffic(dev)}</div>
       </div>`);
     card.addEventListener("click", () => openDeviceDetail(dev.mac));
     return card;
@@ -78,7 +99,10 @@
 
     const sum = document.getElementById("net-summary");
     if (sum) {
-      sum.textContent = `${summary.total} device${summary.total === 1 ? "" : "s"} · ${summary.active} active`;
+      const bits = [`${summary.total} device${summary.total === 1 ? "" : "s"}`,
+                    `${summary.active} active`];
+      if (summary.eero) bits.push("live via eero");
+      sum.textContent = bits.join(" · ");
     }
 
     scroll.innerHTML = "";
@@ -96,11 +120,14 @@
       wrap.appendChild(grid);
     }
 
-    wrap.appendChild(el(`<div class="net-foot">
-      <b>Active</b> = announced itself recently (mDNS/SSDP). An online-but-quiet device
-      shows as <b>Idle</b> — we can see it's present, not how much data it's using.
-      Per-device data usage is a planned next step.
-    </div>`));
+    const foot = summary.eero
+      ? `<b>Active</b> = moving data right now (live rate from eero). <b>Idle</b> = online
+         but quiet. Rates are eero's live per-device usage; daily/monthly history
+         needs an eero Plus subscription.`
+      : `<b>Active</b> = announced itself recently (mDNS/SSDP). An online-but-quiet device
+         shows as <b>Idle</b> — we can see it's present, not how much data it's using.
+         Sign in to eero (run <code>eero_login.py</code> on the Pi) for live per-device traffic.`;
+    wrap.appendChild(el(`<div class="net-foot">${foot}</div>`));
 
     scroll.appendChild(wrap);
     scroll.scrollTop = prevTop;
@@ -130,6 +157,11 @@
                value="${esc(dev.label || "")}" aria-label="Device label">
         <button class="btn primary" id="net-save">Save name</button>
       </div>
+      ${row("Connection", dev.conn === "wifi" ? "Wi\u2011Fi" : dev.conn === "wired" ? "Wired" : "")}
+      ${row("eero node", dev.node)}
+      ${dev.status !== "offline" && (dev.down_mbps + dev.up_mbps) >= 0.05
+        ? row("Live traffic", `\u2193 ${fmtRate(dev.down_mbps)} · \u2191 ${fmtRate(dev.up_mbps)} Mbps`)
+        : ""}
       ${row("Vendor", dev.vendor)}
       ${row("IP address", dev.ip)}
       ${row("MAC address", dev.mac)}
