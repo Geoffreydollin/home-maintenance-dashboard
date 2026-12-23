@@ -304,6 +304,37 @@ cp ~/home-dashboard-backups/history/tasks-YYYYmmdd-HHMMSS.json data/tasks.json
 sudo systemctl start home-dashboard.service
 ```
 
+> **Put a copy off the Pi.** Without `deploy/backup.conf`, snapshots live only on
+> the Pi's SD card — if the card fails, the data *and* its backups are gone. Set
+> `BACKUP_REMOTE` in `deploy/backup.conf` to a **private** git repo (SSH URL +
+> deploy key) so each backup is pushed off-device. Only `tasks.json` is backed up
+> — never the eero token or other secrets.
+
+---
+
+## Reliability (self-healing)
+
+The kiosk is designed to recover on its own with nobody logged in:
+
+- **Crash recovery** — both `home-dashboard.service` (Flask) and
+  `home-dashboard-kiosk.service` (Chromium) use `Restart=always`, so a process
+  that dies is relaunched automatically.
+- **Hang recovery (watchdog)** — `Restart=always` can't catch a backend that's
+  alive but wedged (not answering `/healthz`). `home-dashboard-watchdog.timer`
+  runs [`deploy/healthcheck.sh`](deploy/healthcheck.sh) every ~60s; after 3
+  consecutive failed health checks it restarts the backend. A single miss (e.g.
+  the brief gap during a deploy) is tolerated.
+
+`setup.sh` installs the watchdog on a fresh build. To add it to an existing
+deployment:
+
+```bash
+sudo bash deploy/install-watchdog.sh
+```
+
+Check it: `systemctl status home-dashboard-watchdog.timer` and
+`journalctl -t home-dashboard-watchdog`.
+
 ---
 
 ## Data file format
