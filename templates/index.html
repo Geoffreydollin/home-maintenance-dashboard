@@ -20,6 +20,9 @@
        whatever app modules have registered themselves. -->
   <header id="appbar" class="appbar"></header>
 
+  <!-- Persistent notice line (weather warnings, failing backup). notices.js -->
+  <div id="notice-banner" class="notice hidden" role="status"></div>
+
   <!-- The active app is mounted here by the shell. -->
   <div id="app-root"></div>
 
@@ -31,9 +34,14 @@
   <!-- Shared toast -------------------------------------------------------- -->
   <div id="toast" class="toast hidden"></div>
 
+  <!-- Full-screen act-now weather alert. notices.js ----------------------- -->
+  <div id="notice-takeover" class="takeover hidden" role="alertdialog"></div>
+
   <!-- Shell first, then each app registers itself (bar order set by `order`). -->
   <script src="{{ url_for('static', filename='js/core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/osk.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/notices.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/tips.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-home-overview.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-home.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-weather.js') }}"></script>

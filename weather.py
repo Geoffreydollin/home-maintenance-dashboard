@@ -30,17 +30,19 @@ _CONFIG = os.path.join(_DIR, "data", "weather_config.json")
 _CONFIG_EXAMPLE = os.path.join(_DIR, "data", "weather_config.example.json")
 
 _API = "https://api.open-meteo.com/v1/forecast"
+_AIR_API = "https://air-quality-api.open-meteo.com/v1/air-quality"
 _TIMEOUT = 10          # seconds for the outbound call
 _CACHE_TTL = 1200      # refresh at most every 20 minutes
-_FORECAST_DAYS = 4
+_FORECAST_DAYS = 7
 
 _lock = threading.Lock()
 _cache: dict = {"data": None, "fetched_at": 0.0}
 
 
-def _load_config() -> dict:
+def load_config(include_example: bool = True) -> dict:
     """Return the first readable config with coordinates, else {}."""
-    for path in (_CONFIG, _CONFIG_EXAMPLE):
+    paths = (_CONFIG, _CONFIG_EXAMPLE) if include_example else (_CONFIG,)
+    for path in paths:
         try:
             with open(path, encoding="utf-8") as f:
                 cfg = json.load(f)
@@ -63,25 +65,41 @@ def _round(v):
     return round(v) if isinstance(v, (int, float)) else None
 
 
+def _get_json(base: str, params: dict) -> dict:
+    req = urllib.request.Request(base + "?" + urllib.parse.urlencode(params),
+                                 headers={"User-Agent": "home-dashboard/1.0"})
+    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_aqi(cfg: dict):
+    """US AQI right now, or None. A nice-to-have from a separate service, so its
+    failure must never take the forecast down with it."""
+    try:
+        raw = _get_json(_AIR_API, {
+            "latitude": cfg["latitude"], "longitude": cfg["longitude"],
+            "current": "us_aqi", "timezone": "auto"})
+        return _round((raw.get("current") or {}).get("us_aqi"))
+    except Exception:
+        return None
+
+
 def _fetch(cfg: dict) -> dict:
     """One outbound Open-Meteo call, shaped into our compact payload."""
     params = {
         "latitude": cfg["latitude"],
         "longitude": cfg["longitude"],
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
-                   "weather_code,wind_speed_10m,is_day",
+                   "weather_code,wind_speed_10m,is_day,uv_index",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
-                 "precipitation_probability_max",
+                 "precipitation_probability_max,sunrise,sunset,uv_index_max",
         "temperature_unit": cfg.get("temperature_unit", "fahrenheit"),
         "wind_speed_unit": cfg.get("wind_speed_unit", "mph"),
         "precipitation_unit": "inch",
         "timezone": "auto",
         "forecast_days": _FORECAST_DAYS,
     }
-    url = _API + "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": "home-dashboard/1.0"})
-    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    raw = _get_json(_API, params)
 
     cur = raw.get("current", {}) or {}
     daily = raw.get("daily", {}) or {}
@@ -93,6 +111,10 @@ def _fetch(cfg: dict) -> dict:
             "hi": _round(_at(daily.get("temperature_2m_max"), i)),
             "lo": _round(_at(daily.get("temperature_2m_min"), i)),
             "precip": _at(daily.get("precipitation_probability_max"), i),
+            # Local wall-clock times at the location, e.g. "2026-12-23T07:17".
+            "sunrise": _at(daily.get("sunrise"), i),
+            "sunset": _at(daily.get("sunset"), i),
+            "uv": _round(_at(daily.get("uv_index_max"), i)),
         })
     return {
         "name": cfg.get("name", ""),
@@ -107,6 +129,8 @@ def _fetch(cfg: dict) -> dict:
             "wind": _round(cur.get("wind_speed_10m")),
             "code": cur.get("weather_code"),
             "is_day": bool(cur.get("is_day", 1)),
+            "uv": _round(cur.get("uv_index")),
+            "aqi": _fetch_aqi(cfg),
         },
         "daily": days,
     }
@@ -130,7 +154,7 @@ def get() -> dict:
             out["updated"] = _iso(_cache["fetched_at"])
             return out
 
-    cfg = _load_config()
+    cfg = load_config()
     if not cfg:
         return {"ok": False, "error": "no_location"}
 

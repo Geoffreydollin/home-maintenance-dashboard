@@ -83,6 +83,8 @@
       `<div class="wx-metric"><div class="wx-metric-v">${esc(val)}</div>
          <div class="wx-metric-l">${esc(label)}</div></div>`;
 
+    const metricIf = (label, val) => (val == null ? "" : metric(label, val));
+
     const today = (w.daily || [])[0] || {};
     const hiLo = (today.hi != null && today.lo != null)
       ? `${today.hi}° / ${today.lo}°` : "—";
@@ -101,6 +103,7 @@
     }).join("");
 
     body.innerHTML = `
+      <div class="wx-alerts"></div>
       <div class="wx-now">
         <div class="wx-now-ico">${WX_ICON(info.key, 110)}</div>
         <div class="wx-now-main">
@@ -113,9 +116,46 @@
         ${metric("Humidity", c.humidity != null ? c.humidity + "%" : "—")}
         ${metric("Wind", c.wind != null ? c.wind + " " + ((w.units && w.units.wind) || "mph") : "—")}
         ${metric("High / Low", hiLo)}
+        ${metricIf("UV index", today.uv == null ? null
+          : `${c.uv != null ? c.uv : "—"} · peak ${today.uv}`)}
+        ${metricIf("Air quality", c.aqi == null ? null : `${c.aqi} · ${aqiLabel(c.aqi)}`)}
+        ${metricIf("Sunrise / Sunset", !today.sunrise || !today.sunset ? null
+          : `${clock(today.sunrise)} / ${clock(today.sunset)}`)}
       </div>
       <div class="wx-forecast">${forecast}</div>
       <div class="wx-updated">${w.stale ? "Showing last update · " : ""}Updated ${fmtUpdated(w.updated)}</div>`;
+    renderAlerts(body.querySelector(".wx-alerts"));
+  }
+
+  // Every active alert, including the minor ones that never raise a banner.
+  function renderAlerts(box) {
+    const state = Notices.weather;
+    if (!state) return;
+    if (state.available === false) {
+      box.appendChild(el(`<div class="wx-alert-note">Weather alerts are unavailable right now.</div>`));
+    }
+    for (const a of state.alerts) {
+      const row = el(`<button class="wx-alert tier-${esc(a.tier)}">
+          <span class="wx-alert-name">${esc(a.event)}</span>
+          <span class="wx-alert-until">${esc(Notices.untilText(a.until))}</span></button>`);
+      row.addEventListener("click", () => Notices.showAlert(a));
+      box.appendChild(row);
+    }
+  }
+
+  // US EPA category names for the AQI number.
+  function aqiLabel(v) {
+    if (v <= 50) return "Good";
+    if (v <= 100) return "Moderate";
+    if (v <= 150) return "Sensitive groups";
+    if (v <= 200) return "Unhealthy";
+    if (v <= 300) return "Very unhealthy";
+    return "Hazardous";
+  }
+
+  // "2026-12-23T07:17" (already local to the location) -> "7:17 AM"
+  function clock(iso) {
+    return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   }
 
   function fmtUpdated(iso) {
@@ -142,12 +182,17 @@
       <main class="app-scroll"><div class="view-wrap wx-wrap">
         <div class="wx-body"><div class="empty-note">Loading…</div></div>
       </div></main>`;
-    load(root);
-    poll = pollEvery(10 * 60 * 1000, () => load(root));
+    poll = pollEvery(2 * 60 * 1000, () => load(root));   // cached server-side
   }
 
   function unmount() {
     if (poll) { poll.stop(); poll = null; }
+  }
+
+  // Dot on the app button while any alert is active, however minor.
+  function badge() {
+    const list = (Notices.weather && Notices.weather.alerts) || [];
+    return list.length ? { count: list.length, warn: list.some((a) => a.tier !== "info") } : null;
   }
 
   const BAR_ICON = WX_ICON("cloud-sun", 22);
@@ -156,5 +201,5 @@
   window.WX_INFO = WX_INFO;
   window.WX_ICON = WX_ICON;
 
-  registerApp({ id: "weather", label: "Weather", order: 15, icon: BAR_ICON, mount, unmount });
+  registerApp({ id: "weather", label: "Weather", order: 15, icon: BAR_ICON, mount, unmount, badge });
 })();

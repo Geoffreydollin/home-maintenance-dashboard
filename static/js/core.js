@@ -80,6 +80,8 @@ function openOverlay(html, afterRender) {
 }
 function closeOverlay() {
   document.getElementById("overlay").classList.add("hidden");
+  // Empty it too, so a how-to video can't keep playing behind the scenes.
+  document.getElementById("overlay-card").innerHTML = "";
 }
 
 /* ---- Polling helper (shared) ------------------------------------------- */
@@ -235,15 +237,39 @@ const THEME_ICON =
   '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22' +
   'M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>';
 let themeOverride = null;   // null = auto, else "day" | "dim" | "night"
+// Follows the real sunrise/sunset (minutes since midnight), taken from the
+// weather data; these defaults apply until it arrives or if it's unavailable.
+const Sun = { rise: 7 * 60, set: 18 * 60, known: false };
+const BEDTIME = 22 * 60;
+async function refreshSun() {
+  try {
+    const w = await (await fetch("/api/weather")).json();
+    const mins = (iso) => {           // "2026-12-23T07:17" -> 437
+      const m = /T(\d\d):(\d\d)/.exec(iso || "");
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const today = (w.daily || [])[0] || {};
+    const rise = mins(today.sunrise), set = mins(today.sunset);
+    if (rise == null || set == null) return;
+    Sun.rise = rise; Sun.set = set; Sun.known = true;
+    applyTimeOfDayTheme(new Date());
+  } catch (e) { /* keep the last known times */ }
+}
 function autoModeFor(date) {
-  const h = date.getHours();
-  if (h >= 7 && h < 18) return "day";
-  if (h >= 18 && h < 22) return "dim";
+  const m = date.getHours() * 60 + date.getMinutes();
+  if (m >= Sun.rise && m < Sun.set) return "day";
+  if (m >= Sun.rise - 45 && m < Sun.rise) return "dim";     // first light
+  if (m >= Sun.set && m < BEDTIME) return "dim";
   return "night";
 }
 function applyTimeOfDayTheme(date) {
-  const mode = themeOverride || autoModeFor(date || new Date());
-  document.documentElement.setAttribute("data-mode", mode);
+  date = date || new Date();
+  const root = document.documentElement;
+  root.setAttribute("data-mode", themeOverride || autoModeFor(date));
+  // A warm tint around sunrise and sunset (see html.golden in style.css).
+  const m = date.getHours() * 60 + date.getMinutes();
+  root.classList.toggle("golden", Sun.known &&
+    (Math.abs(m - Sun.rise) <= 40 || Math.abs(m - Sun.set) <= 40));
 }
 function cycleThemeOverride() {
   const order = [null, "day", "dim", "night"];
@@ -255,6 +281,27 @@ function cycleThemeOverride() {
   } catch (e) { /* kiosk storage may be off */ }
   applyTimeOfDayTheme(new Date());
   toast(themeOverride ? `Brightness: ${themeOverride}` : "Brightness: auto");
+}
+
+/* ---- Return to Home when nobody's touching it -------------------------- */
+// The Home overview (photos, clock, tiles) is what the wall should show at rest.
+// Kiosk only, so a development browser is left where you put it.
+const IDLE_MS = 5 * 60 * 1000;
+const IDLE_VIDEO_MS = 45 * 60 * 1000;   // touches inside a video don't reach us
+let lastTouch = Date.now();
+function startIdleReturn() {
+  if (!document.documentElement.classList.contains("kiosk")) return;
+  for (const type of ["pointerdown", "touchmove", "wheel", "keydown"]) {
+    document.addEventListener(type, () => { lastTouch = Date.now(); },
+      { passive: true, capture: true });
+  }
+  setInterval(() => {
+    const watching = document.querySelector("#overlay:not(.hidden) iframe");
+    if (Date.now() - lastTouch < (watching ? IDLE_VIDEO_MS : IDLE_MS)) return;
+    if (window.OSK) OSK.close();
+    closeOverlay();
+    switchApp(appsInOrder()[0].id);     // no-op if already there
+  }, 15 * 1000);
 }
 
 function bootShell() {
@@ -269,6 +316,8 @@ function bootShell() {
   pollEvery(30 * 1000, tickClock);
   refreshBadges();
   pollEvery(60 * 1000, refreshBadges);
+  pollEvery(30 * 60 * 1000, refreshSun);
+  startIdleReturn();
 
   // Always cold-boot to the first app (the Home overview, order 0) so the wall
   // returns to the glance screen after every reboot / deploy, regardless of

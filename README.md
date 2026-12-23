@@ -259,6 +259,26 @@ identifying, so it's LOCAL to each Pi, never committed). `temperature_unit` is
 `fahrenheit` or `celsius`; `wind_speed_unit` is `mph`, `kmh`, `ms`, or `kn`.
 Changes are picked up within ~20 minutes (or restart the service to apply now).
 
+### Severe-weather alerts (US)
+
+Active alerts for the same location come from the National Weather Service
+(`api.weather.gov`, no key; cached for 2 minutes in [`alerts.py`](alerts.py)).
+They need your own `data/weather_config.json`; the example location is ignored.
+
+| Tier | Examples | On screen |
+|---|---|---|
+| Takeover | Tornado, Hurricane, Storm Surge, Extreme Wind Warning | Full screen until "Got it", then a banner |
+| Banner | Severe Thunderstorm / Flash Flood Warning, any Severe watch | One line under the app bar until dismissed |
+| Info | Advisories, statements | Listed in the Weather app only |
+
+Updates to an alert you've dismissed stay dismissed; an escalation alerts again.
+**This is not a warning system:** it makes no sound and the panel sleeps
+overnight. Keep emergency alerts on your phones.
+
+The banner also reports a stalled backup, an unreachable alert feed, or a backend
+that has stopped responding. The day/dim/night palette follows the real sunrise
+and sunset, and the kiosk returns to Home after 5 minutes without a touch.
+
 ---
 
 ## Backups

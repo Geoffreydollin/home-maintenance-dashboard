@@ -151,6 +151,12 @@
     if (t) t.textContent = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     if (d) d.textContent = now.toLocaleDateString(undefined,
       { weekday: "long", month: "long", day: "numeric" });
+    const g = document.getElementById("ov-greet");
+    if (g) {
+      const h = now.getHours();
+      const hello = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+      g.textContent = `${hello}. ${dailyTip(now)}`;
+    }
   }
 
   async function refreshTiles() {
@@ -180,6 +186,7 @@
 
     // Weather tile — reuses app-weather.js's WX_INFO/WX_ICON globals.
     let wxHeadIcon = NET_ICON, wxBody;
+    const alert = ((Notices.weather && Notices.weather.alerts) || [])[0];
     if (wx && wx.ok !== false && wx.current) {
       const info = (typeof WX_INFO === "function")
         ? WX_INFO(wx.current.code, wx.current.is_day) : { label: "", key: "cloud" };
@@ -193,13 +200,15 @@
         `<div class="ov-stat">${c.temp != null ? c.temp + "°" : "—"}</div>
          <div class="ov-stat-label">${esc(info.label)}</div>
          <div class="ov-tile-note">${esc(hiLo)}</div>
+         ${alert ? `<div class="ov-tile-note alert">${esc(alert.event)}</div>` : ""}
          <div class="ov-tile-note dim">${esc((wx.name || "") + feels)}</div>`;
     } else {
       wxBody = `<div class="ov-tile-note">Weather unavailable.</div>`;
     }
 
     grid.innerHTML = "";
-    grid.appendChild(tile("weather", wxHeadIcon, "Weather", wxBody, ""));
+    grid.appendChild(tile("weather", wxHeadIcon, "Weather", wxBody,
+      alert && alert.tier !== "info" ? "warn" : ""));
     grid.appendChild(tile("home", TASKS_ICON, "Tasks", tasksBody,
       tasks && tasks.overdue ? "warn" : ""));
     grid.appendChild(tile("network", NET_ICON, "Network", netBody,
@@ -224,6 +233,7 @@
         <div class="ov-clock">
           <div id="ov-time" class="ov-time"></div>
           <div id="ov-date" class="ov-date"></div>
+          <div id="ov-greet" class="ov-greet"></div>
         </div>
         <div id="ov-tiles" class="ov-tiles"></div>
       </div></main>`;

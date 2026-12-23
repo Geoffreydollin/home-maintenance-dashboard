@@ -29,6 +29,10 @@ data/eero_token.json
 deploy/backup.conf
 home-dashboard-backups/
 
+# --- Local research notes and reports (mention where the home is) ---
+research_notes/
+reports/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

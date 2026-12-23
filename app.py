@@ -18,6 +18,8 @@ from datetime import date, datetime
 
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
+import alerts
+import backup_status
 import network
 import scheduler
 import storage
@@ -244,6 +246,13 @@ def api_weather():
     """Current conditions + short forecast, cached server-side (~20 min) so the
     client only talks to localhost. See weather.py."""
     return jsonify(weather.get())
+
+
+@app.route("/api/notices")
+def api_notices():
+    """What the shell may need to interrupt for: severe-weather alerts and a
+    failing backup. Both are cached server-side. See alerts.py."""
+    return jsonify({"weather": alerts.get(), "backup": backup_status.get()})
 
 
 @app.route("/api/history")
