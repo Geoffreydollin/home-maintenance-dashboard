@@ -236,6 +236,31 @@ untouched. Undo with `sudo cp /etc/samba/smb.conf.pre-harden.bak /etc/samba/smb.
 
 ---
 
+## Weather
+
+A **Weather** app (and a tile on the Home overview) shows current conditions,
+feels-like, humidity, wind, today's high/low, and a 4-day forecast. Data comes
+from [Open-Meteo](https://open-meteo.com) — free, no API key.
+
+The Flask backend ([`weather.py`](weather.py)) fetches it on a ~20-minute
+server-side cache and serves `/api/weather` on localhost, so the kiosk browser
+only ever talks to the Pi (the same pattern as the eero integration). Only a
+coarse lat/long leaves the Pi — no personal data.
+
+**Set your location.** Copy the example config and edit it:
+
+```bash
+cp data/weather_config.example.json data/weather_config.json
+# then set name / latitude / longitude / units
+```
+
+`data/weather_config.json` is **gitignored** (a city + coordinates is mildly
+identifying, so it's LOCAL to each Pi, never committed). `temperature_unit` is
+`fahrenheit` or `celsius`; `wind_speed_unit` is `mph`, `kmh`, `ms`, or `kn`.
+Changes are picked up within ~20 minutes (or restart the service to apply now).
+
+---
+
 ## Backups
 
 Your live state is `data/tasks.json` (tasks + completion history). It's gitignored
