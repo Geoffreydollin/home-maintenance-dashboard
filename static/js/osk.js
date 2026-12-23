@@ -12,6 +12,7 @@
   let target = null;
   let shift = false;
   let symbols = false;
+  let openedAt = 0;
 
   const LETTERS = [
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
@@ -108,8 +109,9 @@
 
   function open(input) {
     if (!panel) build();
+    if (target !== input) openedAt = Date.now();
     target = input;
-    shift = false; symbols = false;
+    shift = !input.value; symbols = false;   // start with a capital
     render();
     panel.classList.remove("hidden");
     document.body.classList.add("osk-open");
@@ -133,7 +135,11 @@
   document.addEventListener("click", (e) => {
     if (isOskInput(e.target)) { open(e.target); return; }
     if (!target) return;
-    if (panel && panel.contains(e.target)) return;
+    // (composedPath, not contains: Shift redraws the keys, detaching e.target.)
+    if (panel && e.composedPath().includes(panel)) return;
+    // Opening shifts the dialog up (body.osk-open), so the very tap that opened
+    // the keyboard can end outside the field. Don't let it close it again.
+    if (Date.now() - openedAt < 500) return;
     close();
   });
 

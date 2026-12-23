@@ -14,7 +14,18 @@ Frequencies and how `next_due` is computed after a task is completed:
     quarterly     completion + 3 months
     biannual      completion + 6 months
     annual        completion + 12 months
+    custom        completion + task.interval, e.g. {"every": 6, "unit": "weeks"};
+                  weekly intervals still honour schedule.days_of_week
     as_needed     no next_due -- cleared from active lists, logged only
+
+Months (optional `task.months`, a list of 1-12; missing/None = all year):
+
+    * intervals under six months -> a *season*. The task repeats normally inside
+      those months and is paused outside them (see effective_due).
+    * six months or longer -> the *right time of year*. The task is due mid-month
+      in one of those months, so a late or early completion can't drag "before
+      hurricane season" into August. These are never paused: a missed one keeps
+      nagging until it's done.
 
 Seeding (first run, relative to *today*, not a hard-coded date):
 
@@ -44,22 +55,95 @@ WEEKDAYS = {
     "Sunday": 6,
 }
 
-# Month-based frequencies and how many months they advance.
-MONTH_INTERVALS = {
-    "monthly": 1,
-    "quarterly": 3,
-    "biannual": 6,
-    "annual": 12,
+INTERVAL_UNITS = {"days": 365, "weeks": 104, "months": 60}  # unit -> max `every`
+NAMED_INTERVALS = {
+    "weekly": (1, "weeks"),
+    "twice_weekly": (1, "weeks"),
+    "monthly": (1, "months"),
+    "quarterly": (3, "months"),
+    "biannual": (6, "months"),
+    "annual": (12, "months"),
 }
+RECURRING_FREQUENCIES = set(NAMED_INTERVALS)
+# At or beyond this, `months` means "right time of year" rather than "season".
+LONG_INTERVAL_DAYS = 180
+DUE_DAY = 15  # day of the month that right-time-of-year tasks fall due
 
-RECURRING_FREQUENCIES = {
-    "weekly",
-    "twice_weekly",
-    "monthly",
-    "quarterly",
-    "biannual",
-    "annual",
-}
+
+def valid_interval(value) -> bool:
+    return (isinstance(value, dict)
+            and value.get("unit") in INTERVAL_UNITS
+            and type(value.get("every")) is int
+            and 1 <= value["every"] <= INTERVAL_UNITS[value["unit"]])
+
+
+def valid_months(value) -> bool:
+    return value is None or (
+        isinstance(value, list) and 1 <= len(value) <= 12
+        and all(type(m) is int and 1 <= m <= 12 for m in value))
+
+
+def interval(task: dict) -> tuple[int, str] | None:
+    """The task's cadence as (every, unit), or None if it's as_needed."""
+    frequency = task.get("frequency")
+    if frequency == "as_needed":
+        return None
+    if frequency == "custom" and valid_interval(task.get("interval")):
+        return task["interval"]["every"], task["interval"]["unit"]
+    # Unknown frequency -- treat conservatively as weekly so it resurfaces.
+    return NAMED_INTERVALS.get(frequency, (1, "weeks"))
+
+
+def interval_days(task: dict) -> int | None:
+    """Approximate length of the cadence in days."""
+    step = interval(task)
+    if step is None:
+        return None
+    if task.get("frequency") == "twice_weekly":
+        return 4
+    every, unit = step
+    return round(every * {"days": 1, "weeks": 7, "months": 30.4}[unit])
+
+
+def _months(task: dict) -> set[int] | None:
+    """Allowed months, or None when the task runs all year."""
+    months = task.get("months")
+    if not months or not valid_months(months) or len(set(months)) == 12:
+        return None
+    return set(months)
+
+
+def _weekdays(task: dict) -> list[str]:
+    schedule = task.get("schedule") or {}
+    names = schedule.get("days_of_week") or [schedule.get("day_of_week")]
+    return [n for n in names if n in WEEKDAYS]
+
+
+def _season_start(day: date, months: set[int]) -> date:
+    """`day` if it is in season, else the first day of the next season."""
+    while day.month not in months:
+        day = add_months(day.replace(day=1), 1)
+    return day
+
+
+def _best_month(earliest: date, months: set[int]) -> date:
+    """The first mid-month date in one of `months` on or after `earliest`."""
+    day = earliest.replace(day=DUE_DAY)
+    if day < earliest:
+        day = add_months(day, 1)
+    while day.month not in months:
+        day = add_months(day, 1)
+    return day
+
+
+def _fit_season(task: dict, due: date) -> date:
+    """Move `due` into season, back onto a scheduled weekday if it has one."""
+    months = _months(task)
+    if not months or due.month in months:
+        return due
+    due = _season_start(due, months)
+    weekdays = _weekdays(task)
+    return _next_from_weekdays(due, weekdays, inclusive=True) if weekdays else due
 
 
 def add_months(start: date, months: int) -> date:
@@ -99,27 +183,83 @@ def _next_from_weekdays(from_date: date, weekday_names, inclusive: bool) -> date
 def compute_next_due(task: dict, completion_date: date) -> date | None:
     """Compute the next due date for a recurring task given the date it was
     just completed. Returns None for as_needed tasks (no schedule)."""
-    frequency = task.get("frequency")
-    schedule = task.get("schedule") or {}
+    step = interval(task)
+    if step is None:
+        return None
+    every, unit = step
+    months = _months(task)
 
-    if frequency == "as_needed":
+    if months and interval_days(task) >= LONG_INTERVAL_DAYS:
+        # Skip a third of the interval, then take the next right month: long
+        # enough not to land on the visit just done, short enough that one done
+        # months late still comes round in time for the next season.
+        return _best_month(completion_date + timedelta(days=interval_days(task) // 3), months)
+
+    if unit == "weeks":
+        weekdays = _weekdays(task)
+        if weekdays:
+            # Done a little early (bins out the night before)? That covers the
+            # upcoming day, so count from it instead of asking again tomorrow.
+            base, due = completion_date, _parse(task.get("next_due"))
+            if due and base < due <= base + timedelta(days=3):
+                base = due
+            base += timedelta(days=7 * (every - 1))
+            due = _next_from_weekdays(base, weekdays, inclusive=False)
+        else:
+            due = completion_date + timedelta(days=7 * every)
+    elif unit == "days":
+        due = completion_date + timedelta(days=every)
+    else:
+        due = add_months(completion_date, every)
+    return _fit_season(task, due)
+
+
+def _parse(value) -> date | None:
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
         return None
 
-    if frequency == "weekly":
-        day_name = schedule.get("day_of_week")
-        if day_name and day_name in WEEKDAYS:
-            return next_weekday(completion_date, WEEKDAYS[day_name], inclusive=False)
-        return completion_date + timedelta(days=7)
 
-    if frequency == "twice_weekly":
-        days = schedule.get("days_of_week") or []
-        return _next_from_weekdays(completion_date, days, inclusive=False)
+def effective_due(task: dict, today: date) -> tuple[date | None, bool]:
+    """The due date to show today, and whether the task is paused for the season.
 
-    if frequency in MONTH_INTERVALS:
-        return add_months(completion_date, MONTH_INTERVALS[frequency])
+    A seasonal task left undone when its season ended must neither nag through
+    the off months nor come back months overdue, so its date is moved up to the
+    start of the season it is next due in. The stored date isn't changed.
+    """
+    due, months = _parse(task.get("next_due")), _months(task)
+    if due is None or not months or interval(task) is None \
+            or interval_days(task) >= LONG_INTERVAL_DAYS:
+        return due, False
+    if today.month not in months:
+        start = _fit_season(task, today)
+        return max(due, start), True
+    start = today.replace(day=1)
+    while (start - timedelta(days=1)).month in months:
+        start = add_months(start, -1)
+    return max(due, start), False
 
-    # Unknown frequency -- treat conservatively as weekly so it resurfaces.
-    return completion_date + timedelta(days=7)
+
+def reschedule(task: dict, last_done: date | None, today: date) -> date | None:
+    """The next due date after a task's schedule was edited. Counts from the last
+    completion when there is one; never lands in the past."""
+    if interval(task) is None:
+        return None
+    if last_done:
+        return max(compute_next_due({**task, "next_due": None}, last_done), today)
+    months = _months(task)
+    if months and interval_days(task) >= LONG_INTERVAL_DAYS:
+        return _best_month(today, months)
+    # Never done: keep the planned date unless the new cadence is tighter.
+    due = compute_next_due({**task, "next_due": None}, today)
+    current = _parse(task.get("next_due"))
+    if current:
+        due = min(due, max(current, today))
+    weekdays = _weekdays(task) if interval(task)[1] == "weeks" else []
+    if weekdays:
+        due = _next_from_weekdays(due, weekdays, inclusive=True)
+    return _fit_season(task, due)
 
 
 # How many days out an *unscheduled* task may land on first seed, by
@@ -150,6 +290,9 @@ def seed_next_due(task: dict, today: date) -> date | None:
     schedule = task.get("schedule") or {}
     if frequency == "as_needed":
         return None
+    months = _months(task)
+    if months and interval_days(task) >= LONG_INTERVAL_DAYS:
+        return _best_month(today, months)
     if frequency == "weekly":
         day_name = schedule.get("day_of_week")
         if day_name and day_name in WEEKDAYS:
@@ -161,7 +304,7 @@ def seed_next_due(task: dict, today: date) -> date | None:
             return _next_from_weekdays(today, days, inclusive=True)
         return _seeded_spread_date(task, today, frequency)
     # monthly / quarterly / biannual / annual with no schedule.
-    return _seeded_spread_date(task, today, frequency)
+    return _fit_season(task, _seeded_spread_date(task, today, frequency))
 
 
 def _seeded_spread_date(task: dict, today: date, frequency: str) -> date:

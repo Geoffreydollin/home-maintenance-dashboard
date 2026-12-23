@@ -3,6 +3,7 @@
 # committed: each Pi maintains its own. To reset to factory defaults, delete it
 # and restart the app. The temp files below are written during atomic saves.
 data/tasks.json
+data/tasks.json.v*.bak
 data/.tmp-*
 
 # Network Monitor device store (personal: MACs/IPs/hostnames). LOCAL to each Pi.

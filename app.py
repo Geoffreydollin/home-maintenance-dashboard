@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import uuid
 from datetime import date, datetime
 
 from flask import Flask, jsonify, render_template, request, send_from_directory
@@ -73,6 +74,13 @@ def _find_task(state: dict, task_id: str) -> dict | None:
     return None
 
 
+def _task_view(task: dict, today: date) -> dict:
+    """A task as the front end sees it: seasonal pausing already applied."""
+    due, paused = scheduler.effective_due(task, today)
+    return {**task, "next_due": due.isoformat() if due else None, "paused": paused,
+            "interval_days": scheduler.interval_days(task)}
+
+
 def _log_completion(state: dict, task_id: str, when: datetime) -> None:
     state.setdefault("history", []).append(
         {"task_id": task_id, "completed_at": when.isoformat(timespec="seconds")}
@@ -110,10 +118,11 @@ def api_state():
     """Return the full live state plus today's date so the client and server
     agree on what 'today' is for due-date math."""
     state = storage.load_state()
+    today = date.today()
     return jsonify(
         {
-            "today": date.today().isoformat(),
-            "tasks": state["tasks"],
+            "today": today.isoformat(),
+            "tasks": [_task_view(t, today) for t in state["tasks"]],
             "history": state.get("history", []),
         }
     )
@@ -177,15 +186,17 @@ def api_trigger(task_id):
 
 @app.route("/api/tasks/<task_id>", methods=["PATCH"])
 def api_update(task_id):
-    """Edit a task: diy_status, priority, frequency, active (soft-delete /
-    restore), or next_due (snooze / reschedule). Only whitelisted fields are
-    accepted; next_due must be null or a valid YYYY-MM-DD date."""
+    """Edit a task: diy_status, priority, active (soft-delete / restore),
+    next_due (snooze / reschedule), or its schedule: frequency, interval, months,
+    days_of_week. Only whitelisted, valid fields are accepted; a schedule change
+    recomputes next_due."""
     payload = request.get_json(silent=True) or {}
     allowed = {"diy_status", "priority", "frequency", "active", "next_due"}
     valid = {
         "diy_status": {"diy", "hire", "either"},
-        "priority": {"low", "medium", "high", "critical"},
+        "priority": PRIORITIES,
         "frequency": scheduler.RECURRING_FREQUENCIES | {"as_needed"},
+        "active": {True, False},
     }
 
     def _valid_next_due(value):
@@ -212,12 +223,73 @@ def api_update(task_id):
             if key == "next_due" and not _valid_next_due(value):
                 continue
             task[key] = value
+        if _apply_schedule(task, payload) and "next_due" not in payload:
+            due = scheduler.reschedule(task, storage.last_done(state, task_id), date.today())
+            task["next_due"] = due.isoformat() if due else None
         return task
 
     task = storage.mutate(_do)
     if task is None:
         return jsonify({"error": "task not found"}), 404
     return jsonify(task)
+
+
+PRIORITIES = {"low", "medium", "high", "critical"}
+
+
+def _apply_schedule(task: dict, payload: dict) -> bool:
+    """Copy the valid schedule fields of `payload` onto `task`. Returns True if
+    any were present."""
+    touched = payload.get("frequency") == task["frequency"]
+    if scheduler.valid_interval(payload.get("interval")):
+        task["frequency"] = "custom"
+        task["interval"] = {k: payload["interval"][k] for k in ("every", "unit")}
+        touched = True
+    if "months" in payload and scheduler.valid_months(payload["months"]):
+        months = sorted(set(payload["months"] or []))
+        task["months"] = months if 0 < len(months) < 12 else None
+        touched = True
+    days = payload.get("days_of_week")
+    if isinstance(days, list) and all(d in scheduler.WEEKDAYS for d in days):
+        # Keep anything else in there, such as the trash task's time_of_day.
+        schedule = {k: v for k, v in (task.get("schedule") or {}).items()
+                    if k not in ("day_of_week", "days_of_week")}
+        if days:
+            schedule["days_of_week"] = days
+        task["schedule"] = schedule
+        touched = True
+    return touched
+
+
+@app.route("/api/tasks", methods=["POST"])
+def api_create():
+    """Add a task of the household's own: name, category, and a schedule."""
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name") or "").strip()[:80]
+    if not name:
+        return jsonify({"error": "name required"}), 400
+    today = date.today()
+    task = {
+        "id": f"own-{uuid.uuid4().hex[:10]}",
+        "name": name,
+        "category": str(payload.get("category") or "").strip()[:40] or "Household routine",
+        "frequency": "monthly",
+        "diy_status": "diy",
+        "priority": payload.get("priority") if payload.get("priority") in PRIORITIES else "medium",
+        "time_estimate": None,
+        "florida_specific": False,
+        "active": True,
+        "description": "",
+        "video_url": None,
+        "next_due": None,
+    }
+    if payload.get("frequency") == "as_needed":
+        task["frequency"] = "as_needed"
+    _apply_schedule(task, payload)
+    due = scheduler.reschedule(task, None, today)
+    task["next_due"] = due.isoformat() if due else None
+    storage.mutate(lambda state: state["tasks"].append(task))
+    return jsonify(task), 201
 
 
 @app.route("/api/network/devices")

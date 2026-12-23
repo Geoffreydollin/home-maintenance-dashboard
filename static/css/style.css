@@ -1120,6 +1120,33 @@ html.golden .ov-date, html.golden .ov-greet { color: #ffdcb5; }
 }
 .ov-has-photos .ov-greet { text-shadow: 0 1px 12px rgba(0,0,0,0.85); }
 
+/* ---- Task schedules ---------------------------------------------------- */
+.urgency { height: 6px; margin-top: 14px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.urgency i { display: block; height: 100%; border-radius: 3px; }
+.badge.paused { background: transparent; color: var(--text-dim); border: 1px dashed var(--border-hi); }
+.add-task { margin: 14px 0 4px; }
+.sched-btn { min-width: 230px; text-align: left; }
+.chip {
+  min-height: 54px; min-width: 60px; padding: 0 18px; font: inherit; font-size: var(--fs-meta); font-weight: 700;
+  color: var(--text-dim); background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer;
+}
+.chip.on { color: #06212b; background: var(--accent); border-color: var(--accent); }
+.sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sched-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.sched-label { font-size: var(--fs-body); font-weight: 700; }
+.sched-step { min-width: 60px; padding: 0; font-size: 28px; }
+.sched-step:disabled { opacity: 0.4; }
+.sched-num { min-width: 1.8em; text-align: center; font-size: 34px; font-weight: 800; }
+.sched-hint { margin: 20px 0 10px; font-size: var(--fs-meta); color: var(--text-dim); }
+.sched-summary { margin: 22px 0 16px; font-size: var(--fs-card); font-weight: 800; color: var(--accent); }
+.sched-days.hidden, .sched-months.hidden { display: none; }
+.sched-new { display: flex; gap: 12px; margin: 16px 0 20px; }
+.text-field {
+  flex: 1; min-width: 0; min-height: 56px; padding: 0 16px; font: inherit; font-size: var(--fs-body);
+  color: var(--text); background: var(--bg-card-hi); border: 1px solid var(--border-hi); border-radius: var(--radius-sm);
+}
+
 /* ---- Across-the-room sizes on the wall panel (1920 px wide) ------------- */
 @media (min-width: 1600px) {
   :root {

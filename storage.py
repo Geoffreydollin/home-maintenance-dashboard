@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 from datetime import date
@@ -27,7 +28,7 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 SEED_FILE = os.path.join(DATA_DIR, "seed_tasks.json")
 DATA_FILE = os.path.join(DATA_DIR, "tasks.json")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # A single process-wide lock serialises reads/writes. The app is single-user
 # and low-traffic, so a coarse lock is simpler and plenty fast.
@@ -56,16 +57,9 @@ def _seed_state(today: date) -> dict:
     with open(SEED_FILE, "r", encoding="utf-8") as fh:
         seed_tasks = json.load(fh)
 
-    tasks = []
-    for raw in seed_tasks:
-        task = dict(raw)
-        task.setdefault("active", True)
-        task["next_due"] = _date_to_str(scheduler.seed_next_due(task, today))
-        tasks.append(task)
-
     return {
         "version": SCHEMA_VERSION,
-        "tasks": tasks,
+        "tasks": [_new_task(raw, today) for raw in seed_tasks],
         "history": [],
     }
 
@@ -74,63 +68,87 @@ def _date_to_str(d: date | None) -> str | None:
     return d.isoformat() if d is not None else None
 
 
-def _backfill_from_seed(state: dict) -> bool:
-    """Fill in task fields that exist in the seed but are missing on the live
-    task -- e.g. a metadata field (like `time_estimate`) added to the seed
-    after this install was first seeded.
+def last_done(state: dict, task_id: str) -> date | None:
+    """The date a task was most recently completed, or None."""
+    stamps = [h["completed_at"] for h in state.get("history", []) if h["task_id"] == task_id]
+    return date.fromisoformat(max(stamps)[:10]) if stamps else None
 
-    Only *missing* keys are added; existing values are never overwritten, so
-    user edits (priority, diy_status, frequency, active) and computed fields
-    (next_due) are preserved. Returns True if anything changed.
+
+def _migrate(state: dict, today: date) -> bool:
+    """Bring a live state up to date with the checked-in seed. Returns True if
+    anything changed.
+
+    Every load: fields missing from a live task (e.g. `time_estimate`, `months`)
+    are added. Existing values are never overwritten, so user edits survive.
+
+    Once, going to version 2: tasks new to the seed are added, and tasks that
+    now have a right time of year move to it.
     """
     try:
         with open(SEED_FILE, "r", encoding="utf-8") as fh:
-            seed_by_id = {t["id"]: t for t in json.load(fh)}
+            seed = json.load(fh)
     except (OSError, ValueError):
         return False
+    seed_by_id = {t["id"]: t for t in seed}
 
     changed = False
     for task in state.get("tasks", []):
-        seed = seed_by_id.get(task.get("id"))
-        if not seed:
-            continue
-        for key, value in seed.items():
+        raw = seed_by_id.get(task.get("id"), {})
+        for key, value in raw.items():
+            # `months` was chosen to suit the seed's own frequency.
+            if key == "months" and task.get("frequency") != raw["frequency"]:
+                continue
             if key not in task:
                 task[key] = value
                 changed = True
+
+    if state.get("version", 1) < 2:
+        have = {t["id"] for t in state["tasks"]}
+        for task in state["tasks"]:
+            if task.get("months") and task.get("next_due"):
+                task["next_due"] = _date_to_str(
+                    scheduler.reschedule(task, last_done(state, task["id"]), today))
+        for raw in seed:
+            if raw["id"] not in have:
+                state["tasks"].append(_new_task(raw, today))
+        state["version"] = 2
+        changed = True
     return changed
+
+
+def _new_task(raw: dict, today: date) -> dict:
+    task = {"active": True, **raw}
+    task["next_due"] = _date_to_str(scheduler.seed_next_due(task, today))
+    return task
+
+
+def _read(today: date) -> dict:
+    """Load the state, seeding or migrating the file if needed. Call with _lock held."""
+    if not os.path.exists(DATA_FILE):
+        state = _seed_state(today)
+        _atomic_write(DATA_FILE, state)
+        return state
+    with open(DATA_FILE, "r", encoding="utf-8") as fh:
+        state = json.load(fh)
+    version = state.get("version", 1)
+    if _migrate(state, today):
+        if version < SCHEMA_VERSION:  # keep the original in case we need it back
+            shutil.copy2(DATA_FILE, f"{DATA_FILE}.v{version}.bak")
+        _atomic_write(DATA_FILE, state)
+    return state
 
 
 def load_state(today: date | None = None) -> dict:
     """Load the live state, seeding the data file on first run."""
-    today = today or date.today()
     with _lock:
-        if not os.path.exists(DATA_FILE):
-            state = _seed_state(today)
-            _atomic_write(DATA_FILE, state)
-            return state
-        with open(DATA_FILE, "r", encoding="utf-8") as fh:
-            state = json.load(fh)
-        # Migrate forward: pick up any new static fields added to the seed.
-        if _backfill_from_seed(state):
-            _atomic_write(DATA_FILE, state)
-        return state
-
-
-def save_state(state: dict) -> None:
-    with _lock:
-        _atomic_write(DATA_FILE, state)
+        return _read(today or date.today())
 
 
 def mutate(fn):
     """Load state, apply `fn(state)` (which may return a value), persist, and
     return whatever `fn` returned. The whole read-modify-write is locked."""
     with _lock:
-        if not os.path.exists(DATA_FILE):
-            state = _seed_state(date.today())
-        else:
-            with open(DATA_FILE, "r", encoding="utf-8") as fh:
-                state = json.load(fh)
+        state = _read(date.today())
         result = fn(state)
         _atomic_write(DATA_FILE, state)
         return result

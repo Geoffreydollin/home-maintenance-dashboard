@@ -10,15 +10,6 @@
 (function () {
   const PRIORITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
   const DIY_LABEL = { diy: "DIY", hire: "HIRE", either: "EITHER" };
-  const FREQ_LABEL = {
-    weekly: "Weekly",
-    twice_weekly: "Twice weekly",
-    monthly: "Monthly",
-    quarterly: "Quarterly",
-    biannual: "Twice a year",
-    annual: "Yearly",
-    as_needed: "As needed",
-  };
 
   const state = {
     today: null, // Date (local midnight)
@@ -113,6 +104,20 @@
     'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/>' +
     '<path d="M12 7.5v4.8l3 1.8"/></svg>';
 
+  // How far through its interval a task is: empty and green just after it was
+  // done, full and red once it's due.
+  function urgencyBar(task) {
+    const { days } = dueInfo(task);
+    if (days === null || !task.interval_days || task.paused) return "";
+    const used = Math.max(0.03, Math.min(1, 1 - days / task.interval_days));
+    return `<div class="urgency" aria-hidden="true"><i style="width:${Math.round(used * 100)}%;` +
+      `background:hsl(${Math.round(145 * (1 - used))} 72% 55%)"></i></div>`;
+  }
+
+  function pausedChip(task) {
+    return task.paused ? `<span class="badge paused">Paused for the season</span>` : "";
+  }
+
   function timeChip(task) {
     if (!task.time_estimate) return "";
     return `<span class="time" title="Estimated time">${CLOCK_SVG}${esc(task.time_estimate)}</span>`;
@@ -130,8 +135,9 @@
             <span class="due ${info.cls}">${overdue ? "OVERDUE · " : ""}${esc(info.label)}</span>
             ${timeChip(task)}
             <span class="cat">${esc(task.category)}</span>
-            ${badges(task)}
+            ${badges(task)}${pausedChip(task)}
           </div>
+          ${urgencyBar(task)}
         </div>
         <button class="card-complete" aria-label="Mark complete">
           <span class="check">&#10003;</span>Done
@@ -210,6 +216,7 @@
             <span class="cat">${esc(task.category)}</span>
             ${badges(task)}
           </div>
+          ${urgencyBar(task)}
         </div>
         <button class="card-complete hero-complete" aria-label="Mark complete">
           <span class="check">&#10003;</span>Done
@@ -360,9 +367,20 @@
     }
 
     main.appendChild(el(`<div class="empty-note">
-      Manage every task here — change DIY/Hire, priority, frequency, remove
+      Manage every task here — change DIY/Hire, priority or schedule, remove
       tasks from the plan, or trigger an as-needed task onto the dashboard.
     </div>`));
+
+    const add = el(`<button class="btn primary add-task">+ Add a task</button>`);
+    add.addEventListener("click", () => TaskSchedule.edit(null, {
+      categories: Object.keys(byCat).sort(),
+      onSave: async (body) => {
+        const task = await api("/api/tasks", "POST", body);
+        await refresh();
+        toast(task.next_due ? `Added · first due ${fmtDate(task.next_due)}` : "Added");
+      },
+    }));
+    main.appendChild(add);
 
     for (const cat of Object.keys(byCat).sort()) {
       const block = el(`<div class="settings-cat"><h3>${esc(cat)}</h3></div>`);
@@ -384,7 +402,9 @@
         { diy: "DIY", hire: "Hire", either: "Either" }));
       controls.appendChild(selectField(task, "priority",
         { critical: "Critical", high: "High", medium: "Medium", low: "Low" }));
-      controls.appendChild(selectField(task, "frequency", FREQ_LABEL));
+      const when = el(`<button class="small-btn sched-btn">${esc(TaskSchedule.label(task))}</button>`);
+      when.addEventListener("click", () => editSchedule(task));
+      controls.appendChild(when);
 
       if (task.frequency === "as_needed" && !task.next_due) {
         const go = el(`<button class="small-btn go">Add to dashboard</button>`);
@@ -405,6 +425,16 @@
       controls.appendChild(restore);
     }
     return row;
+  }
+
+  function editSchedule(task) {
+    TaskSchedule.edit(task, {
+      onSave: async (body) => {
+        const t = await api(`/api/tasks/${task.id}`, "PATCH", body);
+        await refresh();
+        toast(t.next_due ? `Schedule saved · next due ${fmtDate(t.next_due)}` : "Schedule saved");
+      },
+    });
   }
 
   function selectField(task, field, options) {
@@ -444,11 +474,11 @@
         <button class="btn close" id="detail-close" aria-label="Close">&times;</button>
       </div>
       <div class="detail-meta">${badges(task)}</div>
-      <div class="detail-desc">${esc(task.description)}</div>
+      ${task.description ? `<div class="detail-desc">${esc(task.description)}</div>` : ""}
       <div class="detail-row"><span class="label">Category</span><span>${esc(task.category)}</span></div>
-      <div class="detail-row"><span class="label">Frequency</span><span>${esc(FREQ_LABEL[task.frequency] || task.frequency)}</span></div>
+      <div class="detail-row"><span class="label">Schedule</span><span>${esc(TaskSchedule.label(task))}</span></div>
       ${task.time_estimate ? `<div class="detail-row"><span class="label">Time estimate</span><span>${esc(task.time_estimate)}</span></div>` : ""}
-      <div class="detail-row"><span class="label">Next due</span><span class="due ${info.cls}">${task.next_due ? esc(fmtDate(task.next_due)) + " · " : ""}${esc(info.label)}</span></div>
+      <div class="detail-row"><span class="label">Next due</span><span class="due ${info.cls}">${task.next_due ? esc(fmtDate(task.next_due)) + " · " : ""}${esc(info.label)}</span>${pausedChip(task)}</div>
       <div class="detail-row"><span class="label">Last done</span><span>${done ? esc(fmtDateTime(done)) : "Never recorded"}</span></div>
       <div class="detail-actions" id="detail-actions"></div>`,
     (card) => {
@@ -488,6 +518,9 @@
         });
         actions.appendChild(g);
       }
+      const when = el(`<button class="btn">Change schedule</button>`);
+      when.addEventListener("click", () => editSchedule(task));
+      actions.appendChild(when);
 
       // One-tap snooze / reschedule (no keyboard needed).
       if (task.next_due) {

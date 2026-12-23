@@ -70,7 +70,10 @@ rather use a WSGI server anyway, swap the `ExecStart` in
   - Every completion is logged with a timestamp.
 - **Log** — chronological completion history for all tasks.
 - **Settings (gear icon)** — all tasks grouped by category, where you can:
-  - Change **DIY / Hire / Either**, **priority**, or **frequency** inline.
+  - Change **DIY / Hire / Either** or **priority** inline.
+  - Tap the **schedule** to edit it: every N days / weeks / months, on which
+    weekdays, and in which months (see [Scheduling rules](#scheduling-rules)).
+  - **Add a task** of your own.
   - **Remove** a task (soft delete — `active: false`, restorable) / **Restore** it.
   - **Add to dashboard** an `as_needed` task (surfaces it as "due now").
 
@@ -95,7 +98,7 @@ Open <http://127.0.0.1:5000>. On first run the app creates `data/tasks.json`
 from `data/seed_tasks.json`, computing each task's `next_due` relative to
 **today**.
 
-Run the tests with `python -m unittest test_scheduler`.
+Run the tests with `python -m unittest`.
 
 ---
 
@@ -401,7 +404,7 @@ Two files live in `data/`:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "tasks": [
     {
       "id": "hvac-filter",
@@ -427,7 +430,9 @@ Two files live in `data/`:
 Field notes:
 
 - **`frequency`** — one of `weekly`, `twice_weekly`, `monthly`, `quarterly`,
-  `biannual`, `annual`, `as_needed`.
+  `biannual`, `annual`, `as_needed`, or `custom` (then `interval` applies, e.g.
+  `{ "every": 6, "unit": "weeks" }`; units are `days`, `weeks`, `months`).
+- **`months`** (optional) — a list of 1-12; see [Scheduling rules](#scheduling-rules).
 - **`schedule`** (optional) — `{ "day_of_week": "Monday" }` for weekly tasks that
   must land on a specific weekday, or `{ "days_of_week": ["Tuesday","Friday"] }`
   for `twice_weekly`. A `time_of_day` hint may be present and is ignored by the
@@ -456,18 +461,36 @@ When a task is marked complete, its next due date is computed from the
 | `quarterly` | completion + 3 months |
 | `biannual` | completion + 6 months |
 | `annual` | completion + 12 months |
+| `custom` | completion + `interval`; weekly ones still land on the scheduled day(s) |
 | `as_needed` | no next due — cleared from active lists, completion logged |
+
+A weekday task done up to three days early counts for the upcoming day.
+
+**Months.** A task can be limited to some months, and what that means depends on
+how often it repeats:
+
+- **Under six months → a season.** Cutting the grass weekly, March to November:
+  it repeats normally in season and is *paused* outside it, coming back on the
+  first day of the next season without being overdue.
+- **Six months or more → the right time of year.** Checking hurricane shutters
+  yearly in May: always due on May 15, however early or late the last one was.
+  These never pause; a missed one stays overdue until it's done.
+
+The defaults suit Florida (hurricane prep in April and May, the attic in
+February). Change them per task in Settings.
 
 **First-run seeding** (relative to *today*, so it's correct whenever you clone it):
 
 - Tasks **with a schedule** → next occurrence of the scheduled day(s), on/after today.
-- Tasks **without a schedule** (and not `as_needed`) → **today**, so you see
-  everything available to triage on day one.
+- Tasks **with a right time of year** → the next one.
+- Other recurring tasks → spread across their interval, so they don't all land on
+  day one.
 - `as_needed` tasks → no due date; they stay off the dashboard until triggered
   from Settings.
 
 All of this lives in [`scheduler.py`](scheduler.py) and is covered by
-[`test_scheduler.py`](test_scheduler.py).
+[`test_scheduler.py`](test_scheduler.py) and
+[`test_scheduler_seasons.py`](test_scheduler_seasons.py).
 
 ---
 
@@ -565,6 +588,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 ├── scheduler.py                 # all recurrence / due-date math
 ├── storage.py                   # atomic JSON load/save + first-run seeding
 ├── test_scheduler.py            # unit tests for the date logic
+├── test_scheduler_seasons.py    # ... custom intervals, seasons, migration, task API
 ├── requirements.txt             # Flask
 ├── data/
 │   ├── seed_tasks.json          # committed task definitions (the seed)
@@ -599,5 +623,6 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 | `GET` | `/api/state` | Full state + server's `today`. |
 | `POST` | `/api/tasks/<id>/complete` | Mark complete; reschedule or clear; log it. |
 | `POST` | `/api/tasks/<id>/trigger` | Surface an `as_needed` task as due now. |
-| `PATCH` | `/api/tasks/<id>` | Edit `diy_status` / `priority` / `frequency` / `active`. |
+| `PATCH` | `/api/tasks/<id>` | Edit `diy_status` / `priority` / `active` / `next_due`, or the schedule: `frequency` / `interval` / `days_of_week` / `months`. |
+| `POST` | `/api/tasks` | Add a task: `name`, `category`, and schedule fields as above. |
 | `GET` | `/api/history` | Completion log, newest first, with task names. |
