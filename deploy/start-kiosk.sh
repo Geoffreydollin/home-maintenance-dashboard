@@ -8,12 +8,15 @@
 #
 set -euo pipefail
 
-URL="http://127.0.0.1:5000"
+BASE="http://127.0.0.1:5000"
+# ?kiosk=1 tells the page it is the wall display (so it hides the mouse pointer);
+# a development browser opens the plain URL and keeps its cursor.
+URL="$BASE/?kiosk=1"
 
 # Wait (up to ~60s) for the backend's health probe before opening the browser,
 # so the first paint is never a "connection refused" page.
 for _ in $(seq 1 60); do
-  if curl -sf "$URL/healthz" >/dev/null 2>&1; then break; fi
+  if curl -sf "$BASE/healthz" >/dev/null 2>&1; then break; fi
   sleep 1
 done
 

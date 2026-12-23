@@ -825,6 +825,10 @@ select.field {
 body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 36px); }
 
 /* ---- Home overview (glance landing) ------------------------------------ */
+/* On the wall-mounted kiosk (opened with ?kiosk=1) there is no mouse — hide the
+   compositor's idle pointer. A development browser keeps its cursor. */
+html.kiosk, html.kiosk * { cursor: none !important; }
+
 .ov-scroll { display: flex; }
 
 /* Ambient photo background: fills the overview area behind the clock + tiles.

@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Home Maintenance</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <!-- The kiosk launcher opens this page with ?kiosk=1. Tag the document so CSS
+       can hide the idle mouse pointer on the wall display, while a browser used
+       for development (no such flag) keeps its cursor. Runs before first paint
+       to avoid any cursor flash. -->
+  <script>
+    if (location.search.indexOf("kiosk=1") !== -1) {
+      document.documentElement.classList.add("kiosk");
+    }
+  </script>
 </head>
 <body>
   <!-- App switcher: a row of apps across the top. Populated by core.js from
