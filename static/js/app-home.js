@@ -167,9 +167,13 @@
       .filter((t) => { const d = dueInfo(t).days; return d >= 8 && d <= 30; })
       .sort(sortByDueThenPriority);
 
-    // Spotlight the single most urgent task, then drop it from the lists below.
-    const hero = week[0] || month[0] || null;
+    // Spotlight the single most urgent task actually due within 7 days. If
+    // nothing is due that soon, show a positive "all caught up" banner instead
+    // of promoting a far-off task. Either way, drop the hero from the lists.
+    const caughtUp = week.length === 0;
+    const hero = week[0] || null;
     if (hero) main.appendChild(heroCard(hero));
+    else if (caughtUp) main.appendChild(caughtUpCard());
     const notHero = (t) => !hero || t.id !== hero.id;
 
     const overdue = week.filter((t) => dueInfo(t).days < 0 && notHero(t));
@@ -180,9 +184,11 @@
       main.appendChild(sectionHead("Overdue", overdue.length, true));
       main.appendChild(cardList(overdue));
     }
-    main.appendChild(sectionHead("Due this week", thisWeek.length));
-    if (thisWeek.length) main.appendChild(cardList(thisWeek));
-    else main.appendChild(el(`<div class="empty-note">${hero ? "Nothing else" : "Nothing"} due in the next 7 days.</div>`));
+    if (!caughtUp) {
+      main.appendChild(sectionHead("Due this week", thisWeek.length));
+      if (thisWeek.length) main.appendChild(cardList(thisWeek));
+      else main.appendChild(el(`<div class="empty-note">Nothing else due in the next 7 days.</div>`));
+    }
 
     main.appendChild(sectionHead("Due within 30 days", monthRest.length));
     if (monthRest.length) main.appendChild(cardList(monthRest));
@@ -216,6 +222,24 @@
       completeTask(task.id);
     });
     return card;
+  }
+
+  // A big circled check for the "all caught up" banner (inline SVG, not emoji).
+  const CHECK_SVG =
+    '<svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.4 2.4 4.6-5"/></svg>';
+
+  function caughtUpCard() {
+    return el(`
+      <div class="hero-card caught-up">
+        <div class="hero-main">
+          <div class="hero-eyebrow">All caught up</div>
+          <div class="hero-title">Nothing due in the next 7 days</div>
+          <div class="hero-meta"><span class="due normal">Enjoy the quiet — anything coming up is listed below.</span></div>
+        </div>
+        <div class="caught-check">${CHECK_SVG}</div>
+      </div>`);
   }
 
   function renderUpcoming(main) {
@@ -487,14 +511,23 @@
   /* ---- Mutations -------------------------------------------------------- */
   async function completeTask(taskId) {
     const task = state.tasks.find((t) => t.id === taskId);
+    const prevDue = task ? (task.next_due || null) : null; // for Undo
     await api(`/api/tasks/${taskId}/complete`);
     await refresh();
     const updated = state.tasks.find((t) => t.id === taskId);
-    if (task && task.frequency !== "as_needed" && updated && updated.next_due) {
-      toast(`Done · next due ${fmtDate(updated.next_due)}`);
-    } else {
-      toast("Marked complete");
-    }
+    const msg = (task && task.frequency !== "as_needed" && updated && updated.next_due)
+      ? `Done · next due ${fmtDate(updated.next_due)}`
+      : "Marked complete";
+    // Offer a brief Undo — easy to mis-tap "Done" on a finger-operated kiosk.
+    toast(msg, {
+      actionLabel: "Undo",
+      duration: 6000,
+      onAction: async () => {
+        await api(`/api/tasks/${taskId}/uncomplete`, "POST", { next_due: prevDue });
+        await refresh();
+        toast("Completion undone");
+      },
+    });
   }
   async function patchTask(taskId, body, msg) {
     await api(`/api/tasks/${taskId}`, "PATCH", body);

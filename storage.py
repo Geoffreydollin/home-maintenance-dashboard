@@ -134,3 +134,28 @@ def mutate(fn):
         result = fn(state)
         _atomic_write(DATA_FILE, state)
         return result
+
+
+def revert_last_completion(state: dict, task_id: str, prev_due):
+    """Pure state transform (no I/O): undo the most recent completion of a task
+    by removing its latest history entry and restoring next_due to `prev_due`.
+
+    Returns the task dict, or None if the task_id isn't present. Only the single
+    most-recent entry for that task is removed; other tasks' history and any
+    earlier completions of this task are left untouched. Backs the Undo
+    affordance (app.py's /uncomplete route).
+    """
+    task = next((t for t in state.get("tasks", []) if t.get("id") == task_id), None)
+    if task is None:
+        return None
+    history = state.get("history", [])
+    latest_i = None
+    for i, h in enumerate(history):
+        if h.get("task_id") != task_id:
+            continue
+        if latest_i is None or h.get("completed_at", "") > history[latest_i].get("completed_at", ""):
+            latest_i = i
+    if latest_i is not None:
+        history.pop(latest_i)
+    task["next_due"] = prev_due
+    return task

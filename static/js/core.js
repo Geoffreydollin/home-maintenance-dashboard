@@ -17,12 +17,28 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function toast(msg) {
+function toast(msg, opts) {
+  opts = opts || {};
   const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.add("hidden"), 2200);
+  t.classList.remove("hidden");
+  t.innerHTML = "";
+  const span = document.createElement("span");
+  span.className = "toast-msg";
+  span.textContent = msg;
+  t.appendChild(span);
+  if (opts.actionLabel && typeof opts.onAction === "function") {
+    const btn = document.createElement("button");
+    btn.className = "toast-action";
+    btn.textContent = opts.actionLabel;
+    btn.addEventListener("click", () => {
+      t.classList.add("hidden");
+      clearTimeout(toast._t);
+      opts.onAction();
+    });
+    t.appendChild(btn);
+  }
+  toast._t = setTimeout(() => t.classList.add("hidden"), opts.duration || 2200);
 }
 async function api(path, method = "POST", body = null) {
   const res = await fetch(path, {

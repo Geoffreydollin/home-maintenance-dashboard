@@ -109,6 +109,23 @@ def api_complete(task_id):
     return jsonify(task)
 
 
+@app.route("/api/tasks/<task_id>/uncomplete", methods=["POST"])
+def api_uncomplete(task_id):
+    """Reverse the most recent completion of a task: drop its latest history
+    entry and restore next_due to the client-supplied prior value. Backs the
+    'Undo' affordance after an accidental 'Done' tap on the touch kiosk. The
+    client sends the task's pre-completion next_due (may be null)."""
+    body = request.get_json(silent=True) or {}
+    prev_due = body.get("next_due")  # may legitimately be None (as_needed)
+
+    task = storage.mutate(
+        lambda state: storage.revert_last_completion(state, task_id, prev_due)
+    )
+    if task is None:
+        return jsonify({"error": "task not found"}), 404
+    return jsonify(task)
+
+
 @app.route("/api/tasks/<task_id>/trigger", methods=["POST"])
 def api_trigger(task_id):
     """Surface an as_needed task on the dashboard as 'due now'."""

@@ -435,6 +435,17 @@ body {
 .hero-complete { width: clamp(104px, 11vw, 150px); }
 .hero-complete .check { font-size: clamp(30px, 2.8vw, 44px); }
 
+/* "All caught up" banner — reuses the hero-card frame, with a calm green key. */
+.hero-card.caught-up {
+  background: linear-gradient(135deg, #16321f, #142a20);
+  border-color: rgba(69,217,154,0.4); border-left-color: var(--good);
+}
+.caught-up .hero-eyebrow { color: var(--good); }
+.caught-check {
+  display: flex; align-items: center; padding-right: clamp(18px, 2.4vw, 36px);
+  color: var(--good); flex: 0 0 auto;
+}
+
 /* ---- Completion delight (check burst) ---------------------------------- */
 .is-completing .check { animation: check-burst 0.4s ease-out; }
 @keyframes check-burst {
@@ -606,8 +617,16 @@ select.field {
   padding: 12px 24px; font-size: var(--fs-meta); font-weight: 700;
   box-shadow: 0 10px 30px rgba(0,0,0,0.4);
   z-index: 80;
+  display: inline-flex; align-items: center; gap: 16px;
 }
 .toast.hidden { display: none; }
+.toast-action {
+  background: transparent; color: #d9fff0;
+  border: 1.5px solid #4dd39f; border-radius: 9px;
+  padding: 6px 16px; font: inherit; font-weight: 800; cursor: pointer;
+  min-height: 40px;  /* comfortable touch target */
+}
+.toast-action:active { transform: scale(0.96); }
 
 .hidden { display: none; }
 
