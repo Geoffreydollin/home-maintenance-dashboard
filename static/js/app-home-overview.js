@@ -18,7 +18,7 @@
      Picks up photos added/removed over the Samba share by re-polling the list;
      no reboot needed. Everything here is torn down in unmount().             */
   const PHOTO_ADVANCE_MS = 18 * 1000;   // dwell per photo
-  const PHOTO_LIST_MS = 120 * 1000;     // how often to re-scan the folder
+  const PHOTO_LIST_MS = 24 * 60 * 60 * 1000;  // how often to re-scan the folder (daily)
   let photoPool = [];                   // shuffled filenames
   let photoIdx = 0;
   let photoVersion = null;              // last /api/photos version seen
