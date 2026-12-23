@@ -130,7 +130,7 @@ What `setup.sh` does:
    - `home-dashboard.service` — runs `app.py` (the backend; `Restart=always`).
    - `home-dashboard-kiosk.service` — runs `cage -s -- deploy/start-kiosk.sh`,
      which waits for the backend's `/healthz` then execs Chromium with kiosk flags.
-   - `home-dashboard-backup.service` + `.timer` — daily backup of `tasks.json`
+   - `home-dashboard-backup.service` + `.timer` — daily backup of `tasks.json` and `family.json`
      (see [Backups](#backups)).
 4. Sets the default boot target to `multi-user.target` (console, no desktop) so
    `cage` owns the screen, enables the services, and disables console screen
@@ -276,7 +276,8 @@ Everyday household things on one screen, all set up by touch:
 
 These are separate from **Tasks**, which is for maintenance that repeats over
 weeks or months. The data stays on the Pi in the gitignored `data/family.json`
-(see [`family.py`](family.py)); `backup.sh` does not include it.
+(see [`family.py`](family.py)) and is included in the nightly
+[backup](#backups).
 
 ---
 
@@ -327,20 +328,21 @@ and sunset, and the kiosk returns to Home after 5 minutes without a touch.
 
 ## Backups
 
-Your live state is `data/tasks.json` (tasks + completion history). It's gitignored
-— it never rides along with code pushes — so it needs its own backup. `setup.sh`
+Your live state is `data/tasks.json` (tasks + completion history) and
+`data/family.json` (chores, shopping list, dinners). Both are gitignored — they
+never ride along with code pushes — so they need their own backup. `setup.sh`
 installs a **daily backup timer** (`home-dashboard-backup.timer`, 02:30, catches
 up after boot if the Pi was off) that runs [`deploy/backup.sh`](deploy/backup.sh):
 
 1. **Local snapshots** — timestamped copies in `~/home-dashboard-backups/history/`,
-   pruned to the most recent `KEEP` (default 60), plus a stable `tasks.json`.
-   Always on, no config needed.
+   pruned to the most recent `KEEP` of each file (default 60), plus a stable latest
+   copy of each. Always on, no config needed.
 2. **Off-device (recommended)** — if you point it at a **private** git repo, each
    snapshot is also committed and pushed, so a copy lives off the Pi (and off the
    SD card, which is the thing most likely to die).
 
-> ⚠️ `tasks.json` holds your real home data. The off-device repo **must be
-> private** — never your public code repo.
+> ⚠️ These files hold your real home data, including your family's names, chores
+> and meals. The off-device repo **must be private** — never your public code repo.
 
 **Enable off-device backups:**
 
@@ -368,11 +370,15 @@ cp ~/home-dashboard-backups/history/tasks-YYYYmmdd-HHMMSS.json data/tasks.json
 sudo systemctl start home-dashboard.service
 ```
 
+Family data restores the same way: copy a `family-….json` snapshot over
+`data/family.json`.
+
 > **Put a copy off the Pi.** Without `deploy/backup.conf`, snapshots live only on
 > the Pi's SD card — if the card fails, the data *and* its backups are gone. Set
 > `BACKUP_REMOTE` in `deploy/backup.conf` to a **private** git repo (SSH URL +
-> deploy key) so each backup is pushed off-device. Only `tasks.json` is backed up
-> — never the eero token or other secrets.
+> deploy key) so each backup is pushed off-device. Only `tasks.json`
+> and `family.json` are backed up — never the eero token, calendar links or other
+> secrets.
 
 ---
 
@@ -626,7 +632,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 │   ├── home-dashboard-backup.service   # daily backup unit (templated)
 │   ├── home-dashboard-backup.timer     # schedules the backup (02:30 daily)
 │   ├── start-kiosk.sh                  # waits for backend, execs Chromium kiosk
-│   ├── backup.sh                       # snapshots tasks.json (local + optional git)
+│   ├── backup.sh                       # snapshots tasks + family data (local + optional git)
 │   └── backup.conf.example             # copy to backup.conf (gitignored) to configure
 ├── setup.sh                     # installs deps + services (run on the Pi)
 └── update.sh                    # git pull + restart services

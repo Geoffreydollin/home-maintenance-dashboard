@@ -8,15 +8,16 @@
 # Everything here is optional; with no backup.conf at all, backups are
 # local-only to the directory below.
 
-# Where local snapshots live (timestamped copies + a stable tasks.json).
+# Where local snapshots live (timestamped copies + a stable latest copy).
 BACKUP_DIR="${HOME}/home-dashboard-backups"
 
-# How many timestamped snapshots to keep (oldest are pruned).
+# How many timestamped snapshots of each file to keep (oldest are pruned).
 KEEP=60
 
 # ---- Off-device backup (recommended) -------------------------------------
 # A PRIVATE git repo to push snapshots to, so a copy lives off the Pi.
-# Your live tasks.json contains real home data, so this repo MUST be private.
+# Your live tasks.json and family.json contain real home and family data, so this
+# repo MUST be private.
 # Leave empty for local-only backups.
 #
 # Use an SSH URL and put a deploy key on the Pi so the timer can push with no

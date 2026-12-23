@@ -30,7 +30,8 @@ data/calendar_config.json*
 # eero session token -- as sensitive as an account password. LOCAL to each Pi:
 # never commit it and never push it to ANY remote (a "private" repo still puts a
 # credential in a remote's history forever). If lost, just re-run eero_login.py.
-# backup.sh deliberately backs up only tasks.json -- keep it that way.
+# backup.sh deliberately backs up only tasks.json and family.json -- never add
+# this file to it.
 data/eero_token.json
 
 # --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---

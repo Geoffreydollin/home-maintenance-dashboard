@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# backup.sh -- snapshot data/tasks.json (your live home-maintenance state).
+# backup.sh -- snapshot data/tasks.json (home-maintenance state) and
+# data/family.json (chores, shopping list, dinners).
 #
 # Two layers, both optional-friendly:
 #   1. LOCAL  -- timestamped copies under $BACKUP_DIR/history, pruned to the
@@ -16,12 +17,14 @@ set -euo pipefail
 
 APPDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# SECURITY: back up ONLY tasks.json. Never add data/eero_token.json (an
-# account-equivalent credential) or data/network_devices.json (personal MAC/IP
-# inventory) here -- the git layer below pushes whatever lands in $BACKUP_DIR to
-# a remote, and a credential pushed to any remote is a credential leaked. The
-# token is cheap to recreate with eero_login.py; the device store self-rebuilds.
-SRC="$APPDIR/data/tasks.json"
+# SECURITY: back up ONLY the files named here: tasks.json and family.json. Never
+# add data/eero_token.json (an account-equivalent credential),
+# data/calendar_config.json (secret calendar links) or data/network_devices.json
+# (personal MAC/IP inventory) -- the git layer below pushes whatever lands in
+# $BACKUP_DIR to a remote, and a credential pushed to any remote is a credential
+# leaked. The token is cheap to recreate with eero_login.py; the device store
+# self-rebuilds.
+NAMES=(tasks family)     # data/<name>.json
 
 # ---- Defaults (overridable in deploy/backup.conf) ------------------------- #
 BACKUP_DIR="${HOME}/home-dashboard-backups"
@@ -34,25 +37,32 @@ CONF="$APPDIR/deploy/backup.conf"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
 
-if [ ! -f "$SRC" ]; then
-  echo "backup: no data file yet at $SRC -- nothing to back up." >&2
-  exit 0
-fi
-
 stamp="$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BACKUP_DIR/history"
 
 # ---- 1. Local snapshot ---------------------------------------------------- #
-cp "$SRC" "$BACKUP_DIR/history/tasks-$stamp.json"
-# Stable "latest" copy for convenience.
-cp "$SRC" "$BACKUP_DIR/tasks.json"
+saved=0
+for name in "${NAMES[@]}"; do
+  src="$APPDIR/data/$name.json"
+  # family.json doesn't exist until someone uses the Family app.
+  [ -f "$src" ] || continue
+  mkdir -p "$BACKUP_DIR/history"
+  cp "$src" "$BACKUP_DIR/history/$name-$stamp.json"
+  # Stable "latest" copy for convenience.
+  cp "$src" "$BACKUP_DIR/$name.json"
+  saved=$((saved + 1))
 
-# Prune to the newest $KEEP snapshots.
-ls -1t "$BACKUP_DIR"/history/tasks-*.json 2>/dev/null \
-  | tail -n +"$((KEEP + 1))" \
-  | xargs -r rm -f --
+  # Prune to the newest $KEEP snapshots of this file.
+  ls -1t "$BACKUP_DIR"/history/"$name"-*.json \
+    | tail -n +"$((KEEP + 1))" \
+    | xargs -r rm -f --
 
-echo "backup: local snapshot tasks-$stamp.json ($(ls -1 "$BACKUP_DIR"/history | wc -l) kept)"
+  echo "backup: local snapshot $name-$stamp.json ($(ls -1 "$BACKUP_DIR"/history/"$name"-*.json | wc -l) kept)"
+done
+
+if [ "$saved" -eq 0 ]; then
+  echo "backup: no data files yet in $APPDIR/data -- nothing to back up." >&2
+  exit 0
+fi
 
 # ---- 2. Off-device git push (optional, best-effort) ----------------------- #
 if [ -n "$BACKUP_REMOTE" ]; then
