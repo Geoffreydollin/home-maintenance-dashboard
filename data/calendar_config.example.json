@@ -1,0 +1,5 @@
+{
+  "calendars": [
+    { "name": "Family", "color": "#4ac7f0", "url": "https://calendar.example.com/private-link/basic.ics" }
+  ]
+}

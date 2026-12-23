@@ -19,7 +19,9 @@ set -uo pipefail
 URL="http://127.0.0.1:5000/healthz"
 SERVICE="home-dashboard.service"
 THRESHOLD=3
-STATE="/run/home-dashboard-watchdog.fails"
+# systemd provides RUNTIME_DIRECTORY (see the unit); fall back for manual runs.
+if [ "$(id -u)" -eq 0 ]; then FALLBACK=/run; else FALLBACK="${XDG_RUNTIME_DIR:-/tmp}"; fi
+STATE="${RUNTIME_DIRECTORY:-$FALLBACK}/home-dashboard-watchdog.fails"
 
 # Healthy: clear any failure streak and we're done.
 if curl -fsS --max-time 5 "$URL" >/dev/null 2>&1; then

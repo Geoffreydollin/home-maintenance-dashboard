@@ -304,6 +304,53 @@ function startIdleReturn() {
   }, 15 * 1000);
 }
 
+/* ---- Offline fallback and self-update (kiosk only) ---------------------- */
+function registerServiceWorker() {
+  if (!document.documentElement.classList.contains("kiosk")) return;
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/sw.js").catch((e) => console.error("sw failed", e));
+}
+// Called with the backend's front-end version on every notices poll. If this
+// page is older, reload it once nobody is using the screen.
+function reloadIfDeployed(version) {
+  const mine = document.documentElement.dataset.version;
+  if (!version || !mine || version === mine) return;
+  if (!document.documentElement.classList.contains("kiosk")) return;
+  if (Date.now() - lastTouch < 60 * 1000) return;
+  if (document.querySelector("#overlay:not(.hidden)")) return;
+  try {                                       // never reload twice for one version
+    if (sessionStorage.getItem("kiosk.reloadedFor") === version) return;
+    sessionStorage.setItem("kiosk.reloadedFor", version);
+  } catch (e) { return; }
+  location.reload();
+}
+
+/* ---- Swipe left / right between apps ------------------------------------ */
+// The app-bar buttons do the same thing; this is just quicker by hand.
+function startSwipeNav(area) {
+  let from = null;
+  area.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    // Leave sliders, text fields and anything that scrolls sideways alone.
+    let n = e.target, own = e.touches.length > 1 || !!e.target.closest("input, select, textarea");
+    for (; n && n !== area && !own; n = n.parentElement) {
+      own = n.scrollWidth > n.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(n).overflowX);
+    }
+    from = own ? null : { x: t.clientX, y: t.clientY, at: Date.now() };
+  }, { passive: true });
+  area.addEventListener("touchcancel", () => { from = null; }, { passive: true });
+  area.addEventListener("touchend", (e) => {
+    if (!from || !Shell.current) return;
+    const t = e.changedTouches[0], dx = t.clientX - from.x, dy = t.clientY - from.y;
+    const quick = Date.now() - from.at < 800;
+    from = null;
+    if (!quick || Math.abs(dx) < 120 || Math.abs(dx) < 2.5 * Math.abs(dy)) return;
+    const apps = appsInOrder();
+    const next = apps[apps.findIndex((a) => a.id === Shell.current.id) + (dx < 0 ? 1 : -1)];
+    if (next) switchApp(next.id);
+  }, { passive: true });
+}
+
 function bootShell() {
   Shell.root = document.getElementById("app-root");
   try { themeOverride = localStorage.getItem(THEME_OVERRIDE_KEY) || null; } catch (e) { /* ignore */ }
@@ -318,6 +365,8 @@ function bootShell() {
   pollEvery(60 * 1000, refreshBadges);
   pollEvery(30 * 60 * 1000, refreshSun);
   startIdleReturn();
+  startSwipeNav(Shell.root);
+  registerServiceWorker();
 
   // Always cold-boot to the first app (the Home overview, order 0) so the wall
   // returns to the glance screen after every reboot / deploy, regardless of

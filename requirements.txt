@@ -3,3 +3,6 @@ Flask==3.1.0
 # deploy can't silently pull a newer/compromised release -- pip still resolves
 # the correct arch-specific wheel for a pinned version. Bump deliberately.
 zeroconf==0.154.1
+# Calendar app: ICS parsing, and expansion of repeating events.
+icalendar==7.3.3
+recurring-ical-events==3.10.3

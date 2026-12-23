@@ -13,6 +13,7 @@ On the Pi:     gunicorn-free; runs via systemd using the Flask dev server bound
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import date, datetime
 
@@ -20,6 +21,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 
 import alerts
 import backup_status
+import calendar_feed
 import network
 import scheduler
 import storage
@@ -33,6 +35,27 @@ app = Flask(__name__)
 PHOTOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "photos")
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 os.makedirs(PHOTOS_DIR, exist_ok=True)
+
+
+
+def _frontend_files() -> tuple[str, list[str]]:
+    """A version stamp for the front end, and the URLs that make it up. The kiosk
+    page compares the stamp to reload itself after a deploy (see core.js), and
+    the service worker caches the files (see templates/sw.js)."""
+    digest, urls = hashlib.sha256(), ["/"]
+    for folder in ("templates", "static"):
+        for base, dirs, names in os.walk(os.path.join(app.root_path, folder)):
+            dirs.sort()
+            for name in sorted(names):
+                path = os.path.join(base, name)
+                with open(path, "rb") as f:
+                    digest.update(name.encode() + f.read())
+                if folder == "static":
+                    urls.append("/" + os.path.relpath(path, app.root_path).replace(os.sep, "/"))
+    return digest.hexdigest()[:12], urls
+
+
+FRONTEND_VERSION, FRONTEND_URLS = _frontend_files()
 
 # Start the passive LAN monitor (background daemon threads; no-op on a host
 # without `ip`, where it serves sample data instead). Guarded against double
@@ -61,7 +84,15 @@ def _log_completion(state: dict, task_id: str, when: datetime) -> None:
 # --------------------------------------------------------------------------- #
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", version=FRONTEND_VERSION)
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Served from the root (not /static) so it can cover the whole site."""
+    body = render_template("sw.js", version=FRONTEND_VERSION, files=FRONTEND_URLS)
+    return app.response_class(body, mimetype="text/javascript",
+                              headers={"Cache-Control": "no-cache"})
 
 
 @app.route("/healthz")
@@ -252,7 +283,20 @@ def api_weather():
 def api_notices():
     """What the shell may need to interrupt for: severe-weather alerts and a
     failing backup. Both are cached server-side. See alerts.py."""
-    return jsonify({"weather": alerts.get(), "backup": backup_status.get()})
+    return jsonify({"weather": alerts.get(), "backup": backup_status.get(),
+                    "version": FRONTEND_VERSION})
+
+
+@app.route("/api/calendar")
+def api_calendar():
+    """Household events for `days` days from `start` (default: 7 from today).
+    See calendar_feed.py."""
+    try:
+        start = date.fromisoformat(request.args.get("start") or date.today().isoformat())
+        days = int(request.args.get("days") or 7)
+        return jsonify(calendar_feed.get(start, days))
+    except (ValueError, OverflowError):
+        return jsonify({"error": "bad start or days"}), 400
 
 
 @app.route("/api/history")

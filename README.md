@@ -236,10 +236,34 @@ untouched. Undo with `sudo cp /etc/samba/smb.conf.pre-harden.bak /etc/samba/smb.
 
 ---
 
+## Calendar
+
+A **Calendar** app (and a tile on the Home overview) shows the household's week,
+colour-coded per person. It is read-only: events are edited in the calendar they
+come from, and show up here within about 15 minutes of the provider publishing
+them (Google's private links can themselves lag by several hours).
+
+Each person's calendar is read from its **private ICS link**, so there is no
+OAuth. For example, in Google Calendar on a computer: Settings, pick the calendar,
+**Integrate calendar**, **Secret address in iCal format**.
+
+Add calendars on the Pi, once per person:
+
+```bash
+cd ~/home-dashboard && .venv/bin/python add_calendar.py
+```
+
+The link is a **secret** (anyone with it can read that calendar). It is stored
+only in the gitignored `data/calendar_config.json`, fetched server-side by
+[`calendar_feed.py`](calendar_feed.py), and never logged or sent to the browser.
+To change a colour or remove someone, edit that file.
+
+---
+
 ## Weather
 
 A **Weather** app (and a tile on the Home overview) shows current conditions,
-feels-like, humidity, wind, today's high/low, and a 4-day forecast. Data comes
+feels-like, humidity, wind, today's high/low, UV, air quality, sunrise/sunset, and a 7-day forecast. Data comes
 from [Open-Meteo](https://open-meteo.com) — free, no API key.
 
 The Flask backend ([`weather.py`](weather.py)) fetches it on a ~20-minute
@@ -351,6 +375,14 @@ deployment:
 ```bash
 sudo bash deploy/install-watchdog.sh
 ```
+
+The watchdog runs as the kiosk user, not root, and restarts the backend through
+the scoped sudo rule. If you installed it before that change, run the command
+above again.
+
+- **Offline fallback** — a small service worker ([`templates/sw.js`](templates/sw.js))
+  lets the page load, with its last known data and a banner, while the backend is
+  down. The page also reloads itself when the backend has a newer front end.
 
 Check it: `systemctl status home-dashboard-watchdog.timer` and
 `journalctl -t home-dashboard-watchdog`.

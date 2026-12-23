@@ -143,6 +143,39 @@
     return await res.json();   // { ok, name, current:{...}, daily:[...] } or { ok:false }
   }
 
+  /* ---- Calendar tile: what's next, today and tomorrow -------------------- */
+  // Returns null until a calendar is set up, so the tile simply isn't there.
+  async function calendarBody() {
+    const data = await CalendarData.load();
+    if (!data.configured) return null;
+    if (data.loading && !data.events.length) return `<div class="ov-tile-note">Loading…</div>`;
+    const now = new Date();
+    const t = parseDate(data.today);
+    const pad = (n) => String(n).padStart(2, "0");
+    const tm = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+    const tomorrow = `${tm.getFullYear()}-${pad(tm.getMonth() + 1)}-${pad(tm.getDate())}`;
+    const left = CalendarData.eventsOn(data, data.today)
+      .filter((e) => e.all_day || new Date(e.end) > now
+        || (e.end === e.start && new Date(e.start) > now));
+    const day = left.length ? "today" : "tomorrow";
+    const list = left.length ? left : CalendarData.eventsOn(data, tomorrow);
+    const line = (e) => `<div class="ov-event">
+        <span class="cal-dot" style="background:${esc(data.calendars[e.calendar].color)}"></span>
+        <span class="ov-event-time">${esc(CalendarData.timeText(e))}</span>
+        <span class="ov-event-title">${esc(e.title)}</span></div>`;
+    const broken = data.calendars.some((c) => c.error)
+      ? `<div class="ov-tile-note dim">A calendar couldn't refresh.</div>` : "";
+    if (!list.length) {
+      return `<div class="ov-stat">0</div>
+        <div class="ov-stat-label">events today or tomorrow</div>${broken}`;
+    }
+    return `<div class="ov-stat">${list.length}</div>
+      <div class="ov-stat-label">${left.length ? "still to come" : "event" +
+        (list.length === 1 ? "" : "s")} ${day}</div>
+      ${list.slice(0, 3).map(line).join("")}
+      ${list.length > 3 ? `<div class="ov-tile-note dim">+${list.length - 3} more</div>` : broken}`;
+  }
+
   /* ---- Render ----------------------------------------------------------- */
   function tickClock() {
     const now = new Date();
@@ -162,7 +195,9 @@
   async function refreshTiles() {
     const grid = document.getElementById("ov-tiles");
     if (!grid) return;
-    let tasks = null, net = null, wx = null;
+    let tasks = null, net = null, wx = null, cal = null;
+    try { cal = await calendarBody(); }
+    catch (e) { cal = `<div class="ov-tile-note">Couldn't load the calendar.</div>`; }
     try { tasks = await tasksStatus(); } catch (e) { /* leave null */ }
     try { net = await networkStatus(); } catch (e) { /* leave null */ }
     try { wx = await weatherStatus(); } catch (e) { /* leave null */ }
@@ -207,6 +242,7 @@
     }
 
     grid.innerHTML = "";
+    if (cal) grid.appendChild(tile("calendar", CalendarData.icon, "Calendar", cal, ""));
     grid.appendChild(tile("weather", wxHeadIcon, "Weather", wxBody,
       alert && alert.tier !== "info" ? "warn" : ""));
     grid.appendChild(tile("home", TASKS_ICON, "Tasks", tasksBody,

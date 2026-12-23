@@ -19,6 +19,10 @@ data/photos/
 # data/weather_config.json and set your location.
 data/weather_config.json
 
+# Private calendar (ICS) links -- anyone with one can read that calendar. LOCAL to
+# each Pi; written by add_calendar.py.
+data/calendar_config.json*
+
 # eero session token -- as sensitive as an account password. LOCAL to each Pi:
 # never commit it and never push it to ANY remote (a "private" repo still puts a
 # credential in a remote's history forever). If lost, just re-run eero_login.py.

@@ -6,5 +6,12 @@ After=home-dashboard.service
 [Service]
 Type=oneshot
 WorkingDirectory=__APPDIR__
-# Runs as root (no User=) so it can restart the backend directly.
+# Must NOT run as root: the script lives in a directory the kiosk user can
+# write to, so a root unit would hand that user root. It restarts the backend
+# through the scoped rule in deploy/sudoers-home-dashboard instead.
+User=__USER__
+# Keeps the failure count between runs (a oneshot's directory is removed on exit
+# unless preserved).
+RuntimeDirectory=home-dashboard-watchdog
+RuntimeDirectoryPreserve=yes
 ExecStart=__APPDIR__/deploy/healthcheck.sh

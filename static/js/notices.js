@@ -156,6 +156,7 @@ const Notices = (function () {
       backup = data.backup;
       failures = 0;
       pruneAcks();
+      reloadIfDeployed(data.version);
     } catch (e) {
       failures += 1;
       // The backend can't expire alerts for us while it's down.
