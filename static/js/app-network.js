@@ -128,6 +128,11 @@
 
   function healthStrip(offlineCount) {
     const active = devices.filter((d) => d.status === "active").length;
+    const totalData = summary.eero
+      ? devices.reduce((s, d) => s + (d.dl_bytes || 0) + (d.ul_bytes || 0), 0) : 0;
+    const dataHtml = (summary.eero && totalData > 0)
+      ? `<div class="net-stat"><div class="net-stat-n">${fmtBytes(totalData)}</div><div class="net-stat-l">24h total</div></div>`
+      : "";
     const top = topTalker();
     const topHtml = top
       ? `<div class="net-top">
@@ -140,8 +145,26 @@
       <div class="net-stat"><div class="net-stat-n">${summary.total}</div><div class="net-stat-l">devices</div></div>
       <div class="net-stat"><div class="net-stat-n good">${active}</div><div class="net-stat-l">active</div></div>
       <div class="net-stat"><div class="net-stat-n ${offlineCount ? "warn" : ""}">${offlineCount}</div><div class="net-stat-l">offline</div></div>
+      ${dataHtml}
       ${topHtml}
     </div>`);
+  }
+
+  // Ordering for the online list: unknown/new gear first (worth a look), then
+  // the heaviest data users (when eero data is present), then active before
+  // idle, then by name. Reuses data already loaded — no new network calls.
+  function onlineSort(a, b) {
+    const na = isNew(a) ? 0 : 1, nb = isNew(b) ? 0 : 1;
+    if (na !== nb) return na - nb;
+    if (summary.eero) {
+      const ta = (a.dl_bytes || 0) + (a.ul_bytes || 0);
+      const tb = (b.dl_bytes || 0) + (b.ul_bytes || 0);
+      if (tb !== ta) return tb - ta;
+    }
+    const rank = { active: 0, idle: 1, offline: 2 };
+    const ra = rank[a.status] ?? 3, rb = rank[b.status] ?? 3;
+    if (ra !== rb) return ra - rb;
+    return (a.name || "").localeCompare(b.name || "");
   }
 
   function leaderboard() {
@@ -200,7 +223,7 @@
     if (!devices.length) {
       wrap.appendChild(el(`<div class="empty-note">Scanning the network… devices will appear here as they're seen.</div>`));
     } else {
-      const online = devices.filter((d) => d.status !== "offline");
+      const online = devices.filter((d) => d.status !== "offline").slice().sort(onlineSort);
       const offline = devices.filter((d) => d.status === "offline");
 
       wrap.appendChild(healthStrip(offline.length));
