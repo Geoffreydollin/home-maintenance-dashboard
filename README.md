@@ -219,6 +219,21 @@ Then connect as user `pi`:
 The share is reachable on your LAN but requires that password; the dashboard web
 app is not exposed.
 
+**Harden it (recommended).** A default Samba install also ships the `[homes]`,
+`[printers]` and `[print$]` shares — and `[homes]` re-exports all of `/home/pi`
+(including `data/eero_token.json` and your task data) to the `pi` SMB account.
+Run [`deploy/harden-samba.sh`](deploy/harden-samba.sh) once to disable those
+extra shares, refuse unknown users, and close the legacy NetBIOS ports, leaving
+**only** `dashboard-photos` exposed:
+
+```bash
+sudo bash deploy/harden-samba.sh
+```
+
+It backs up `smb.conf` first and validates the result (restoring the backup if
+`testparm` rejects it); it's idempotent and leaves your share and password
+untouched. Undo with `sudo cp /etc/samba/smb.conf.pre-harden.bak /etc/samba/smb.conf && sudo systemctl restart smbd`.
+
 ---
 
 ## Backups
