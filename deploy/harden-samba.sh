@@ -136,12 +136,12 @@ fi
 rm -f /tmp/harden-testparm.err
 
 # NetBIOS is now disabled in smbd; stop/disable nmbd so it isn't left serving
-# the legacy name-service ports on its own. (The share is reached by IP, so
-# name browsing isn't needed.)
-if systemctl list-unit-files 2>/dev/null | grep -q '^nmbd\.service'; then
-  echo "==> Disabling nmbd (legacy NetBIOS name service)..."
-  systemctl disable --now nmbd >/dev/null 2>&1 || true
-fi
+# the legacy name-service ports (UDP 137/138) on its own. The share is reached
+# by IP, so name browsing isn't needed. Done unconditionally -- a no-op if nmbd
+# isn't installed. (Note: don't guard this with `... | grep -q` under pipefail;
+# grep closing the pipe early makes the producer SIGPIPE and the guard misfire.)
+echo "==> Disabling nmbd (legacy NetBIOS name service)..."
+systemctl disable --now nmbd.service >/dev/null 2>&1 || true
 
 echo "==> Restarting smbd..."
 systemctl restart smbd
