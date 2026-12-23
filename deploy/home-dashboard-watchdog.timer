@@ -1,0 +1,11 @@
+[Unit]
+Description=Home Maintenance Dashboard -- run the backend health watchdog every minute
+
+[Timer]
+# Start a bit after boot, then check once a minute.
+OnBootSec=90
+OnUnitActiveSec=60
+AccuracySec=10
+
+[Install]
+WantedBy=timers.target

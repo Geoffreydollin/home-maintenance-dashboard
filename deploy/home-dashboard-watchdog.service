@@ -1,0 +1,10 @@
+[Unit]
+Description=Home Maintenance Dashboard -- backend health watchdog
+# Catches a wedged-but-alive Flask (no /healthz) that Restart=always can't.
+After=home-dashboard.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=__APPDIR__
+# Runs as root (no User=) so it can restart the backend directly.
+ExecStart=__APPDIR__/deploy/healthcheck.sh

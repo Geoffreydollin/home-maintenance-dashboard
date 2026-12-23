@@ -54,7 +54,7 @@ fi
 # 3. systemd services
 # --------------------------------------------------------------------------- #
 echo "==> Installing systemd services..."
-chmod +x "$APPDIR/deploy/start-kiosk.sh" "$APPDIR/deploy/backup.sh"
+chmod +x "$APPDIR/deploy/start-kiosk.sh" "$APPDIR/deploy/backup.sh" "$APPDIR/deploy/healthcheck.sh"
 
 install_unit() {
   local src="$1" dest="/etc/systemd/system/$1"
@@ -67,11 +67,14 @@ install_unit "home-dashboard.service"
 install_unit "home-dashboard-kiosk.service"
 install_unit "home-dashboard-backup.service"
 install_unit "home-dashboard-backup.timer"
+install_unit "home-dashboard-watchdog.service"
+install_unit "home-dashboard-watchdog.timer"
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now home-dashboard.service
 sudo systemctl enable home-dashboard-kiosk.service
 sudo systemctl enable --now home-dashboard-backup.timer
+sudo systemctl enable --now home-dashboard-watchdog.timer
 
 # --------------------------------------------------------------------------- #
 # 4. Keep the screen awake (disable console blanking)
