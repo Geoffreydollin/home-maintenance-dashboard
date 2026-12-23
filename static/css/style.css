@@ -1147,6 +1147,53 @@ html.golden .ov-date, html.golden .ov-greet { color: #ffdcb5; }
   color: var(--text); background: var(--bg-card-hi); border: 1px solid var(--border-hi); border-radius: var(--radius-sm);
 }
 
+/* ---- Family app --------------------------------------------------------- */
+.fam-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: clamp(14px, 1.6vw, 30px); align-items: start;
+}
+.fam-col { min-width: 0; }
+.fam-head { display: flex; align-items: center; gap: 10px; min-height: 52px; margin-bottom: 10px; }
+.fam-head h2 { flex: 1; margin: 0; font-size: var(--fs-card); font-weight: 800; }
+.fam-head .hidden { display: none; }
+.fam-people { justify-content: flex-end; }
+.fam-stars { display: inline-flex; align-items: center; gap: 4px; color: var(--high); }
+.cal-person.add { color: var(--text-dim); background: transparent; border-style: dashed; }
+.star { vertical-align: -0.1em; }
+.stars { color: var(--high); white-space: nowrap; }
+.fam-row {
+  display: flex; align-items: stretch; width: 100%; min-height: 68px; margin-bottom: 8px; padding: 0;
+  font: inherit; color: var(--text); text-align: left; overflow: hidden; cursor: pointer;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.fam-row .fam-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer;
+}
+.fam-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fam-title, .fam-meal .fam-main { font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
+.fam-sub { font-size: var(--fs-meta); color: var(--text-dim); }
+.fam-check {
+  flex: 0 0 76px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-faint); background: none; border: 0; border-left: 1px solid var(--border); cursor: pointer;
+}
+.fam-row.done { opacity: 0.6; }
+.fam-row.done .fam-title { text-decoration: line-through; }
+.fam-row.done .fam-check { color: #06281a; background: var(--good); }
+.fam-row .dim { color: var(--text-faint); font-weight: 500; }
+.fam-day { flex: 0 0 7.2em; display: flex; align-items: center; padding-left: 16px; font-size: var(--fs-meta); color: var(--text-dim); }
+.fam-meal.tonight { border-color: var(--accent); }
+.fam-meal.tonight .fam-day { color: var(--accent); font-weight: 700; }
+.fam-new { display: flex; gap: 10px; margin-bottom: 12px; }
+.fam-often { margin-top: 14px; }
+.fam-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.fam-form .sched-hint { margin: 8px 0 0; }
+.fam-form .text-field { flex: 0 0 auto; }
+.fam-form .known { align-self: flex-start; color: var(--text); }
+.chip.color { width: 60px; border: 4px solid transparent; }
+.chip.color.on { border-color: var(--text); }
+.chip.on .stars { color: inherit; }
+
 /* ---- Across-the-room sizes on the wall panel (1920 px wide) ------------- */
 @media (min-width: 1600px) {
   :root {

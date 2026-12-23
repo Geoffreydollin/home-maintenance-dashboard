@@ -74,7 +74,12 @@
     if (key === "123") { symbols = true; render(); return; }
     if (key === "abc") { symbols = false; render(); return; }
     if (key === "back") { backspace(); return; }
-    if (key === "done") { close(); return; }
+    if (key === "done") {
+      const input = target;
+      close();
+      input.dispatchEvent(new Event("osk-done"));   // fields may treat it as Enter
+      return;
+    }
     const ch = (shift && !symbols) ? key.toUpperCase() : key;
     insert(ch);
     if (shift && !symbols) { shift = false; render(); } // one-shot shift

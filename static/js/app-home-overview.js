@@ -176,6 +176,22 @@
       ${list.length > 3 ? `<div class="ov-tile-note dim">+${list.length - 3} more</div>` : broken}`;
   }
 
+  /* ---- Family tile: dinner, chores left, shopping ------------------------ */
+  // Returns null until the Family app has something in it.
+  async function familyBody() {
+    const d = await FamilyData.load();
+    if (!d.configured) return null;
+    const today = d.chores.filter((c) => c.today);
+    const left = today.filter((c) => !c.done);
+    const buy = d.shopping.filter((i) => !i.bought).length;
+    const dinner = d.meals[0].text;
+    return `<div class="ov-stat">${left.length}</div>
+      <div class="ov-stat-label">${!today.length ? "chores today"
+        : left.length ? `chore${left.length === 1 ? "" : "s"} left today` : "chores left, all done"}</div>
+      ${dinner ? `<div class="ov-tile-note">Dinner: ${esc(dinner)}</div>` : ""}
+      <div class="ov-tile-note dim">${buy ? `${buy} to buy` : "Shopping list is empty"}</div>`;
+  }
+
   /* ---- Render ----------------------------------------------------------- */
   function tickClock() {
     const now = new Date();
@@ -195,9 +211,11 @@
   async function refreshTiles() {
     const grid = document.getElementById("ov-tiles");
     if (!grid) return;
-    let tasks = null, net = null, wx = null, cal = null;
+    let tasks = null, net = null, wx = null, cal = null, fam = null;
     try { cal = await calendarBody(); }
     catch (e) { cal = `<div class="ov-tile-note">Couldn't load the calendar.</div>`; }
+    try { fam = await familyBody(); }
+    catch (e) { fam = `<div class="ov-tile-note">Couldn't load Family.</div>`; }
     try { tasks = await tasksStatus(); } catch (e) { /* leave null */ }
     try { net = await networkStatus(); } catch (e) { /* leave null */ }
     try { wx = await weatherStatus(); } catch (e) { /* leave null */ }
@@ -243,6 +261,7 @@
 
     grid.innerHTML = "";
     if (cal) grid.appendChild(tile("calendar", CalendarData.icon, "Calendar", cal, ""));
+    if (fam) grid.appendChild(tile("family", FamilyData.icon, "Family", fam, ""));
     grid.appendChild(tile("weather", wxHeadIcon, "Weather", wxBody,
       alert && alert.tier !== "info" ? "warn" : ""));
     grid.appendChild(tile("home", TASKS_ICON, "Tasks", tasksBody,

@@ -4,6 +4,9 @@
 # and restart the app. The temp files below are written during atomic saves.
 data/tasks.json
 data/tasks.json.v*.bak
+
+# Family app: names, chores, shopping, dinners. LOCAL to each Pi.
+data/family.json
 data/.tmp-*
 
 # Network Monitor device store (personal: MACs/IPs/hostnames). LOCAL to each Pi.

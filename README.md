@@ -263,6 +263,23 @@ To change a colour or remove someone, edit that file.
 
 ---
 
+## Family
+
+Everyday household things on one screen, all set up by touch:
+
+- **Chores** — for one person or anyone, daily or on chosen weekdays. Whoever does
+  one gets its stars (1-3); totals restart each Monday. Tap a chore to edit it, or
+  to credit someone who covered for its owner.
+- **Shopping** — tick items off, then **Clear bought**; things bought before come
+  back as one-tap suggestions.
+- **Dinners** — the next seven days, with recent meals as suggestions.
+
+These are separate from **Tasks**, which is for maintenance that repeats over
+weeks or months. The data stays on the Pi in the gitignored `data/family.json`
+(see [`family.py`](family.py)); `backup.sh` does not include it.
+
+---
+
 ## Weather
 
 A **Weather** app (and a tile on the Home overview) shows current conditions,
@@ -624,5 +641,6 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 | `POST` | `/api/tasks/<id>/complete` | Mark complete; reschedule or clear; log it. |
 | `POST` | `/api/tasks/<id>/trigger` | Surface an `as_needed` task as due now. |
 | `PATCH` | `/api/tasks/<id>` | Edit `diy_status` / `priority` / `active` / `next_due`, or the schedule: `frequency` / `interval` / `days_of_week` / `months`. |
+| `GET` / `POST` | `/api/family` | Chores, shopping, dinners. `POST` runs one `action` (see `family.py`) and returns the new state. |
 | `POST` | `/api/tasks` | Add a task: `name`, `category`, and schedule fields as above. |
 | `GET` | `/api/history` | Completion log, newest first, with task names. |

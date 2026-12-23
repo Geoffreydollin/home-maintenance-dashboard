@@ -13,7 +13,8 @@ const DATA = "data-v1";
 // Data worth showing when stale. Deliberately absent: /api/notices, because the
 // page uses its failure to detect that the backend is down, and the network
 // list, which is polled every few seconds.
-const DATA_PATHS = ["/api/state", "/api/weather", "/api/photos", "/api/calendar"];
+const DATA_PATHS = ["/api/state", "/api/weather", "/api/photos", "/api/calendar",
+  "/api/family"];
 const DATA_WRITE_MS = 10 * 60 * 1000;   // go easy on the SD card
 const lastWrite = {};
 

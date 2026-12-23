@@ -23,6 +23,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 import alerts
 import backup_status
 import calendar_feed
+import family
 import network
 import scheduler
 import storage
@@ -369,6 +370,19 @@ def api_calendar():
         return jsonify(calendar_feed.get(start, days))
     except (ValueError, OverflowError):
         return jsonify({"error": "bad start or days"}), 400
+
+
+@app.route("/api/family", methods=["GET", "POST"])
+def api_family():
+    """People, chores, shopping and dinners. POST runs one action and returns the
+    same view as GET. See family.py."""
+    if request.method == "GET":
+        return jsonify(family.view())
+    payload = request.get_json(silent=True)
+    try:
+        return jsonify(family.apply(payload if isinstance(payload, dict) else {}))
+    except (ValueError, TypeError) as err:
+        return jsonify({"error": str(err)}), 400
 
 
 @app.route("/api/history")
