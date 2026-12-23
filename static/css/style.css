@@ -841,9 +841,11 @@ body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 
   content: "";
   position: absolute;
   inset: 0;
+  /* Lighter in the centre so the photo's subject shows; darker at the top and
+     bottom edges where the clock and tiles sit, to keep text legible. */
   background:
-    radial-gradient(120% 90% at 50% 38%, rgba(15,17,23,0.30), rgba(15,17,23,0.66) 100%),
-    linear-gradient(180deg, rgba(15,17,23,0.45), rgba(15,17,23,0.30) 45%, rgba(15,17,23,0.62));
+    radial-gradient(130% 95% at 50% 42%, rgba(15,17,23,0.10), rgba(15,17,23,0.52) 100%),
+    linear-gradient(180deg, rgba(15,17,23,0.40), rgba(15,17,23,0.08) 42%, rgba(15,17,23,0.55));
 }
 .ov-photo {
   position: absolute;
@@ -863,7 +865,7 @@ body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 
 /* The overview content sits above the photo layer; keep it readable. */
 .ov-scroll.ov-has-photos { position: relative; z-index: 1; background: transparent; }
 .ov-has-photos .ov-time,
-.ov-has-photos .ov-date { text-shadow: 0 2px 18px rgba(0,0,0,0.55); }
+.ov-has-photos .ov-date { text-shadow: 0 2px 20px rgba(0,0,0,0.70); }
 @media (prefers-reduced-motion: reduce) {
   .ov-photo.show { animation: none; }
   .ov-photo { transition: opacity 0.4s ease; }
@@ -893,26 +895,31 @@ body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: var(--gap);
-  width: min(1100px, 100%);
+  width: min(940px, 100%);
   margin: 0 auto;
 }
 .ov-tile {
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1vh, 14px);
-  padding: clamp(18px, 2vw, 30px);
-  background: linear-gradient(180deg, var(--bg-card), #1e222d);
-  border: 1px solid var(--border);
-  border-left-width: 6px;
+  gap: clamp(6px, 0.9vh, 12px);
+  padding: clamp(16px, 1.6vw, 24px);
+  /* Frosted glass: translucent so the photo shows through, with a blur that
+     keeps the text crisp over a busy image. Falls back to a plain dark tint
+     where backdrop-filter is unsupported. */
+  background: rgba(18, 21, 29, 0.42);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-left-width: 5px;
   border-left-color: var(--accent);
   border-radius: var(--radius);
-  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
   cursor: pointer;
   color: var(--text);
   transition: transform 0.08s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
-.ov-tile:hover { border-color: var(--border-hi); box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+.ov-tile:hover { border-color: var(--border-hi); box-shadow: 0 16px 44px rgba(0,0,0,0.5); }
 .ov-tile:active { transform: scale(0.992); }
 .ov-tile.warn { border-left-color: var(--crit); }
 .ov-tile-head { display: flex; align-items: center; gap: 10px; color: var(--text-dim); }
@@ -922,7 +929,7 @@ body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 
   font-size: var(--fs-section); font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.05em;
 }
-.ov-stat { font-size: clamp(44px, 5vw, 72px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.ov-stat { font-size: clamp(38px, 4vw, 60px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
 .ov-stat.warn { color: var(--crit); }
 .ov-stat-label { font-size: var(--fs-body); color: var(--text-dim); margin-top: -2px; }
 .ov-tile-note { font-size: var(--fs-meta); color: var(--text); margin-top: 4px; }
