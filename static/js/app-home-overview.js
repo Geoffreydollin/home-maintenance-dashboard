@@ -137,6 +137,12 @@
     return { total: s.total || 0, active: s.active || 0, offline };
   }
 
+  /* ---- Weather tile data (server-cached; see weather.py) ----------------- */
+  async function weatherStatus() {
+    const res = await fetch("/api/weather");
+    return await res.json();   // { ok, name, current:{...}, daily:[...] } or { ok:false }
+  }
+
   /* ---- Render ----------------------------------------------------------- */
   function tickClock() {
     const now = new Date();
@@ -150,9 +156,10 @@
   async function refreshTiles() {
     const grid = document.getElementById("ov-tiles");
     if (!grid) return;
-    let tasks = null, net = null;
+    let tasks = null, net = null, wx = null;
     try { tasks = await tasksStatus(); } catch (e) { /* leave null */ }
     try { net = await networkStatus(); } catch (e) { /* leave null */ }
+    try { wx = await weatherStatus(); } catch (e) { /* leave null */ }
 
     const tasksBody = tasks
       ? `<div class="ov-stat ${tasks.overdue ? "warn" : ""}">${tasks.count}</div>
@@ -171,7 +178,28 @@
             : "All seen devices online."}</div>`
       : `<div class="ov-tile-note">Couldn't load network.</div>`;
 
+    // Weather tile — reuses app-weather.js's WX_INFO/WX_ICON globals.
+    let wxHeadIcon = NET_ICON, wxBody;
+    if (wx && wx.ok !== false && wx.current) {
+      const info = (typeof WX_INFO === "function")
+        ? WX_INFO(wx.current.code, wx.current.is_day) : { label: "", key: "cloud" };
+      if (typeof WX_ICON === "function") wxHeadIcon = WX_ICON(info.key, 26);
+      const today = (wx.daily || [])[0] || {};
+      const hiLo = (today.hi != null && today.lo != null)
+        ? `High ${today.hi}° · Low ${today.lo}°` : "";
+      const feels = (wx.current.feels != null) ? ` · feels ${wx.current.feels}°` : "";
+      const c = wx.current;
+      wxBody =
+        `<div class="ov-stat">${c.temp != null ? c.temp + "°" : "—"}</div>
+         <div class="ov-stat-label">${esc(info.label)}</div>
+         <div class="ov-tile-note">${esc(hiLo)}</div>
+         <div class="ov-tile-note dim">${esc((wx.name || "") + feels)}</div>`;
+    } else {
+      wxBody = `<div class="ov-tile-note">Weather unavailable.</div>`;
+    }
+
     grid.innerHTML = "";
+    grid.appendChild(tile("weather", wxHeadIcon, "Weather", wxBody, ""));
     grid.appendChild(tile("home", TASKS_ICON, "Tasks", tasksBody,
       tasks && tasks.overdue ? "warn" : ""));
     grid.appendChild(tile("network", NET_ICON, "Network", netBody,

@@ -21,6 +21,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 import network
 import scheduler
 import storage
+import weather
 
 app = Flask(__name__)
 
@@ -219,6 +220,13 @@ def serve_photo(name):
     """Serve one photo. send_from_directory rejects path traversal, so only
     files actually inside data/photos/ are reachable."""
     return send_from_directory(PHOTOS_DIR, name, max_age=3600)
+
+
+@app.route("/api/weather")
+def api_weather():
+    """Current conditions + short forecast, cached server-side (~20 min) so the
+    client only talks to localhost. See weather.py."""
+    return jsonify(weather.get())
 
 
 @app.route("/api/history")

@@ -897,9 +897,9 @@ html.kiosk, html.kiosk * { cursor: none !important; }
 }
 .ov-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: var(--gap);
-  width: min(940px, 100%);
+  width: min(1240px, 100%);
   margin: 0 auto;
 }
 .ov-tile {
@@ -938,6 +938,48 @@ html.kiosk, html.kiosk * { cursor: none !important; }
 .ov-stat-label { font-size: var(--fs-body); color: var(--text-dim); margin-top: -2px; }
 .ov-tile-note { font-size: var(--fs-meta); color: var(--text); margin-top: 4px; }
 .ov-tile-note.dim { color: var(--text-faint); }
+
+/* ---- Weather app ------------------------------------------------------- */
+.wx-wrap { gap: clamp(18px, 3vh, 40px); }
+.wx-body { display: flex; flex-direction: column; gap: clamp(18px, 3vh, 36px); }
+.wx-now { display: flex; align-items: center; gap: clamp(16px, 3vw, 44px); }
+.wx-now-ico { color: var(--accent); flex: 0 0 auto; }
+.wx-temp {
+  font-size: clamp(60px, 11vw, 150px); font-weight: 800; line-height: 0.95;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+}
+.wx-cond { font-size: clamp(22px, 3vw, 40px); font-weight: 600; margin-top: 4px; }
+.wx-feels { font-size: var(--fs-body); color: var(--text-dim); margin-top: 2px; }
+.wx-metrics {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap); max-width: 760px;
+}
+.wx-metric {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: clamp(12px, 1.5vw, 20px); text-align: center;
+}
+.wx-metric-v { font-size: clamp(22px, 2.6vw, 34px); font-weight: 700; }
+.wx-metric-l {
+  font-size: var(--fs-meta); color: var(--text-dim); margin-top: 2px;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.wx-forecast {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--gap);
+}
+.wx-fc-day {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: clamp(12px, 1.4vw, 18px);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+}
+.wx-fc-day.now { border-color: var(--border-hi); }
+.wx-fc-name { font-size: var(--fs-body); font-weight: 600; color: var(--text-dim); }
+.wx-fc-ico { color: var(--accent); }
+.wx-fc-precip { font-size: var(--fs-meta); color: var(--accent); min-height: 1em; }
+.wx-fc-temps { font-size: var(--fs-body); }
+.wx-fc-temps .hi { font-weight: 700; }
+.wx-fc-temps .lo { color: var(--text-dim); margin-left: 6px; }
+.wx-updated { font-size: var(--fs-meta); color: var(--text-faint); }
 
 /* On narrow panels (e.g. the old 1024x600) tighten the nav a touch. */
 @media (max-width: 1100px) {
