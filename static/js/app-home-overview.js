@@ -11,6 +11,91 @@
   let clockPoll = null;
   let dataPoll = null;
 
+  /* ---- Ambient photo background ----------------------------------------- *
+     Cross-fades through personal photos from data/photos/ (served by the
+     backend at /photos/<name>, listed by /api/photos). Two stacked <img>
+     layers swap opacity so the next photo is fully loaded before it appears.
+     Picks up photos added/removed over the Samba share by re-polling the list;
+     no reboot needed. Everything here is torn down in unmount().             */
+  const PHOTO_ADVANCE_MS = 18 * 1000;   // dwell per photo
+  const PHOTO_LIST_MS = 120 * 1000;     // how often to re-scan the folder
+  let photoPool = [];                   // shuffled filenames
+  let photoIdx = 0;
+  let photoVersion = null;              // last /api/photos version seen
+  let photoFront = null, photoBack = null, photoBox = null;
+  let advancePoll = null, listPoll = null;
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function showPhoto(name) {
+    if (!name || !photoBack) return;
+    const back = photoBack, front = photoFront;
+    back.onload = () => {
+      back.classList.add("show");
+      if (front) front.classList.remove("show");
+      photoFront = back;
+      photoBack = front;
+    };
+    back.onerror = () => { back.onload = null; };
+    back.src = "/photos/" + encodeURIComponent(name);
+  }
+
+  function advancePhoto() {
+    if (photoPool.length < 2) return;
+    photoIdx = (photoIdx + 1) % photoPool.length;
+    showPhoto(photoPool[photoIdx]);
+  }
+
+  async function refreshPhotoList() {
+    let data;
+    try {
+      data = await (await fetch("/api/photos")).json();
+    } catch (e) { return; }
+    if (data.version === photoVersion) return;   // unchanged folder
+    photoVersion = data.version;
+    const names = data.photos || [];
+    if (!names.length) {                          // folder emptied
+      photoPool = [];
+      if (photoBox) photoBox.classList.remove("ov-photos");
+      if (photoFront) photoFront.classList.remove("show");
+      if (photoBack) photoBack.classList.remove("show");
+      if (advancePoll) { advancePoll.stop(); advancePoll = null; }
+      return;
+    }
+    if (photoBox) photoBox.classList.add("ov-photos");
+    photoPool = shuffle(names.slice());
+    photoIdx = 0;
+    showPhoto(photoPool[0]);
+    if (photoPool.length > 1 && !advancePoll) {
+      advancePoll = pollEvery(PHOTO_ADVANCE_MS, advancePhoto);
+    } else if (photoPool.length < 2 && advancePoll) {
+      advancePoll.stop(); advancePoll = null;
+    }
+  }
+
+  function startPhotos(box) {
+    photoBox = box;
+    photoFront = el('<img class="ov-photo" alt="" decoding="async">');
+    photoBack = el('<img class="ov-photo" alt="" decoding="async">');
+    box.appendChild(photoFront);
+    box.appendChild(photoBack);
+    refreshPhotoList();
+    listPoll = pollEvery(PHOTO_LIST_MS, refreshPhotoList);
+  }
+
+  function stopPhotos() {
+    if (advancePoll) { advancePoll.stop(); advancePoll = null; }
+    if (listPoll) { listPoll.stop(); listPoll = null; }
+    photoPool = []; photoIdx = 0; photoVersion = null;
+    photoFront = photoBack = photoBox = null;
+  }
+
   /* ---- Tasks tile data (mirrors app-home's due logic, read-only) -------- */
   async function tasksStatus() {
     const res = await fetch("/api/state");
@@ -106,7 +191,8 @@
 
   function mount(root) {
     root.innerHTML = `
-      <main class="app-scroll ov-scroll"><div class="view-wrap ov-wrap">
+      <div id="ov-photos" aria-hidden="true"></div>
+      <main class="app-scroll ov-scroll ov-has-photos"><div class="view-wrap ov-wrap">
         <div class="ov-clock">
           <div id="ov-time" class="ov-time"></div>
           <div id="ov-date" class="ov-date"></div>
@@ -115,6 +201,7 @@
       </div></main>`;
     tickClock();
     refreshTiles();
+    startPhotos(document.getElementById("ov-photos"));
     clockPoll = pollEvery(20 * 1000, tickClock);
     dataPoll = pollEvery(60 * 1000, refreshTiles);
   }
@@ -122,6 +209,7 @@
   function unmount() {
     if (clockPoll) { clockPoll.stop(); clockPoll = null; }
     if (dataPoll) { dataPoll.stop(); dataPoll = null; }
+    stopPhotos();
   }
 
   const HOME_ICON =

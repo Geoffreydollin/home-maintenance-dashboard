@@ -10,6 +10,10 @@ data/.tmp-*
 # live scan, so there's nothing to restore.
 data/network_devices.json
 
+# Personal photos for the Home overview's ambient background. LOCAL to each Pi,
+# dropped in over the Samba share. Never committed to this PUBLIC repo.
+data/photos/
+
 # eero session token -- as sensitive as an account password. LOCAL to each Pi:
 # never commit it and never push it to ANY remote (a "private" repo still puts a
 # credential in a remote's history forever). If lost, just re-run eero_login.py.

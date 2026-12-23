@@ -188,6 +188,39 @@ is what turns it back on.)
 
 ---
 
+## Photos (ambient background)
+
+The Home overview can cross-fade through your own photos as an ambient
+background behind the clock and tiles. Photos live in **`data/photos/`** on the
+Pi — gitignored and **never committed** to this public repo, same as your task
+and network data. Drop in `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, or `.bmp`;
+they appear within a couple of minutes (the overview re-scans the folder on a
+timer — no restart needed). Remove them and the overview returns to the plain
+dark background.
+
+The backend serves them read-only: `/api/photos` lists filenames,
+`/photos/<name>` serves one (`send_from_directory`, so nothing outside the
+folder is reachable).
+
+**Getting photos onto the Pi — Samba share.** So you can drag photos over from
+your Mac/PC/phone, [`deploy/setup-photos-share.sh`](deploy/setup-photos-share.sh)
+exposes just `data/photos/` as a password-protected network folder (the
+dashboard itself stays bound to localhost):
+
+```bash
+sudo bash deploy/setup-photos-share.sh
+sudo smbpasswd -a pi        # set the share password
+```
+
+Then connect as user `pi`:
+- **macOS** — Finder → Go → Connect to Server → `smb://<pi-ip>/dashboard-photos`
+- **Windows** — File Explorer → `\\<pi-ip>\dashboard-photos`
+
+The share is reachable on your LAN but requires that password; the dashboard web
+app is not exposed.
+
+---
+
 ## Backups
 
 Your live state is `data/tasks.json` (tasks + completion history). It's gitignored

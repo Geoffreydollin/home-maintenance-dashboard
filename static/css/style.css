@@ -206,6 +206,7 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;   /* anchor for the overview's ambient photo layer */
 }
 
 /* ---- Top bar ----------------------------------------------------------- */
@@ -825,6 +826,48 @@ body.osk-open .overlay { align-items: flex-start; padding-top: clamp(12px, 3vh, 
 
 /* ---- Home overview (glance landing) ------------------------------------ */
 .ov-scroll { display: flex; }
+
+/* Ambient photo background: fills the overview area behind the clock + tiles.
+   Two <img> layers cross-fade; a scrim keeps text legible over any photo. */
+#ov-photos {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--bg);           /* behind the first photo / when empty */
+  pointer-events: none;
+}
+#ov-photos.ov-photos::after {      /* legibility scrim (only when photos present) */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 50% 38%, rgba(15,17,23,0.30), rgba(15,17,23,0.66) 100%),
+    linear-gradient(180deg, rgba(15,17,23,0.45), rgba(15,17,23,0.30) 45%, rgba(15,17,23,0.62));
+}
+.ov-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1.6s ease;
+  will-change: opacity;
+}
+.ov-photo.show { opacity: 1; animation: ov-kenburns 26s ease-out both; }
+@keyframes ov-kenburns {
+  from { transform: scale(1.0); }
+  to   { transform: scale(1.07); }
+}
+/* The overview content sits above the photo layer; keep it readable. */
+.ov-scroll.ov-has-photos { position: relative; z-index: 1; background: transparent; }
+.ov-has-photos .ov-time,
+.ov-has-photos .ov-date { text-shadow: 0 2px 18px rgba(0,0,0,0.55); }
+@media (prefers-reduced-motion: reduce) {
+  .ov-photo.show { animation: none; }
+  .ov-photo { transition: opacity 0.4s ease; }
+}
 .ov-wrap {
   flex: 1 1 auto;
   display: flex;

@@ -13,15 +13,23 @@ On the Pi:     gunicorn-free; runs via systemd using the Flask dev server bound
 
 from __future__ import annotations
 
+import os
 from datetime import date, datetime
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 
 import network
 import scheduler
 import storage
 
 app = Flask(__name__)
+
+# Personal photos shown as the Home overview's ambient background. Stored in
+# data/photos/ (gitignored, LOCAL to each Pi -- never committed to the public
+# repo) and dropped in via the Samba share (see deploy/setup-photos-share.sh).
+PHOTOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "photos")
+PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+os.makedirs(PHOTOS_DIR, exist_ok=True)
 
 # Start the passive LAN monitor (background daemon threads; no-op on a host
 # without `ip`, where it serves sample data instead). Guarded against double
@@ -183,6 +191,34 @@ def api_network_label(mac):
     if not network.set_label(mac, payload.get("label")):
         return jsonify({"error": "device not found"}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/photos")
+def api_photos():
+    """List the photo filenames available for the ambient background, plus a
+    `version` stamp (newest mtime) so the client can notice when the Samba share
+    gains or loses photos and refresh its rotation without a reboot."""
+    names, newest = [], 0.0
+    try:
+        with os.scandir(PHOTOS_DIR) as it:
+            for entry in it:
+                if not entry.is_file():
+                    continue
+                if os.path.splitext(entry.name)[1].lower() not in PHOTO_EXTS:
+                    continue
+                names.append(entry.name)
+                newest = max(newest, entry.stat().st_mtime)
+    except OSError:
+        pass
+    names.sort()
+    return jsonify({"photos": names, "count": len(names), "version": int(newest)})
+
+
+@app.route("/photos/<path:name>")
+def serve_photo(name):
+    """Serve one photo. send_from_directory rejects path traversal, so only
+    files actually inside data/photos/ are reachable."""
+    return send_from_directory(PHOTOS_DIR, name, max_age=3600)
 
 
 @app.route("/api/history")
