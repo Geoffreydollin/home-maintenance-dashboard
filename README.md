@@ -311,6 +311,27 @@ the nightly [backup](#backups).
 
 ---
 
+## Lights & Music
+
+Philips Hue rooms (on/off, brightness, scenes, all off) and Sonos speakers (play,
+pause, skip, volume). The Pi talks to both directly over the home network, with no
+account and no cloud, and only while this app is open. They're found through the
+Network monitor, so they can take a minute or two to appear after a restart.
+
+**Hue** needs connecting once: tap **Connect the Hue bridge**, then press the button
+on the bridge. That gives the Pi a key, kept in the gitignored `data/hue.json`. It
+can control every light, so it is never backed up; if it's lost, connect again. The
+Pi also remembers the bridge's certificate and won't send the key to anything else
+(see [`hue.py`](hue.py)). To cut the wall off, delete that file and remove
+"home-dashboard" from the connected apps in the Hue app.
+
+**Sonos** needs no setup. The wall controls what is already playing; start music
+from your phone (see [`sonos.py`](sonos.py)).
+
+Anyone who can touch the screen can use both.
+
+---
+
 ## Weather
 
 A **Weather** app (and a tile on the Home overview) shows current conditions,
@@ -643,6 +664,8 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 ├── storage.py                   # atomic JSON load/save + first-run seeding
 ├── equipment.py                 # Equipment app: lifespans, costs, the plan, service history
 ├── home_facts.py                # Home facts tab: filter sizes, shutoffs, paint
+├── hue.py                       # Philips Hue lights, over the local network
+├── sonos.py                     # Sonos playback and volume, over the local network
 ├── test_scheduler.py            # unit tests for the date logic
 ├── test_scheduler_seasons.py    # ... custom intervals, seasons, migration, task API
 ├── requirements.txt             # Flask
@@ -659,6 +682,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 │       ├── app-home.js          # Tasks — the maintenance app (Due Soon / Upcoming / Log / Settings)
 │       ├── app-equipment.js     # Equipment — ten-year replacement plan, service history
 │       ├── home-facts.js        # ... and its Home facts tab
+│       ├── app-controls.js      # Lights & Music — Hue rooms and Sonos speakers
 │       ├── app-network.js       # Network — device presence + eero data usage
 │       └── app-template.js      # copy-me skeleton for a new app
 ├── deploy/
@@ -685,5 +709,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 | `GET` / `POST` | `/api/family` | Chores, shopping, dinners. `POST` runs one `action` (see `family.py`) and returns the new state. |
 | `GET` / `POST` | `/api/equipment` | Equipment and the ten-year plan. `POST` runs one `action` (see `equipment.py`) and returns the new state. |
 | `GET` / `POST` | `/api/home-facts` | Home facts. `POST` runs one `action` (see `home_facts.py`) and returns the new state. |
+| `GET` / `POST` | `/api/lights` | Hue rooms and scenes. `POST` runs one `action` (see `hue.py`). |
+| `GET` / `POST` | `/api/music` | Sonos speakers. `POST` runs one `action` (see `sonos.py`). |
 | `POST` | `/api/tasks` | Add a task: `name`, `category`, and schedule fields as above. |
 | `GET` | `/api/history` | Completion log, newest first, with task names. |

@@ -26,8 +26,10 @@ import calendar_feed
 import equipment
 import family
 import home_facts
+import hue
 import network
 import scheduler
+import sonos
 import storage
 import weather
 
@@ -410,6 +412,32 @@ def api_home_facts():
         return jsonify(home_facts.apply(payload if isinstance(payload, dict) else {}))
     except (ValueError, TypeError) as err:
         return jsonify({"error": str(err)}), 400
+
+
+@app.route("/api/lights", methods=["GET", "POST"])
+def api_lights():
+    """Hue rooms and scenes. POST runs one action. See hue.py."""
+    return _device_api(hue, hue.HueError)
+
+
+@app.route("/api/music", methods=["GET", "POST"])
+def api_music():
+    """What the Sonos speakers are playing. POST runs one action. See sonos.py."""
+    return _device_api(sonos, sonos.SonosError)
+
+
+def _device_api(module, failure):
+    """GET returns the module's view(). POST returns 400 for a bad request and 502
+    when the device itself couldn't do it."""
+    if request.method == "GET":
+        return jsonify(module.view())
+    payload = request.get_json(silent=True)
+    try:
+        return jsonify(module.apply(payload if isinstance(payload, dict) else {}))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    except failure as err:
+        return jsonify({"error": str(err)}), 502
 
 
 @app.route("/api/history")

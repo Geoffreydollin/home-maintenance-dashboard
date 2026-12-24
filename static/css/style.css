@@ -1263,3 +1263,48 @@ html.golden .ov-date, html.golden .ov-greet { color: #ffdcb5; }
   .topbar-nav { gap: 4px; padding: 4px; }
   .navbtn { padding: 0 14px; }
 }
+
+/* ---- Lights & Music ------------------------------------------------------ */
+.ctl-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: clamp(18px, 2.4vw, 44px); align-items: start; }
+@media (max-width: 1100px) { .ctl-grid { grid-template-columns: minmax(0, 1fr); } }
+.ctl-off.hidden { display: none; }
+.ctl-head { margin: 0 0 14px; font-size: var(--fs-card); font-weight: 800; }
+.ctl-sub { margin: 26px 0 12px; font-size: var(--fs-body); font-weight: 700; color: var(--text-dim); }
+.ctl-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: var(--gap); }
+.ctl-room, .ctl-speaker { padding: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); }
+.ctl-room.on { border-color: var(--high); }
+.ctl-power { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 72px; padding: 0; text-align: left; color: var(--text); background: none; border: 0; font: inherit; }
+.ctl-bulb { flex: 0 0 auto; display: flex; color: var(--text-faint); }
+.ctl-room.on .ctl-bulb { color: var(--high); }
+.ctl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ctl-name { font-size: var(--fs-card); font-weight: 700; overflow-wrap: anywhere; }
+.ctl-state, .ctl-artist { font-size: var(--fs-meta); color: var(--text-dim); }
+.ctl-switch { position: relative; flex: 0 0 auto; width: 76px; height: 42px; border-radius: 21px; background: var(--bg-elevated); border: 1px solid var(--border-hi); }
+.ctl-switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 32px; height: 32px; border-radius: 50%; background: var(--text-dim); transition: transform 0.15s ease; }
+.ctl-room.on .ctl-switch { background: var(--high); border-color: var(--high); }
+.ctl-room.on .ctl-switch::after { background: #221704; transform: translateX(34px); }
+.ctl-levels { display: flex; gap: 8px; margin-top: 12px; }
+.ctl-levels .chip { flex: 1 1 0; justify-content: center; padding: 0 4px; text-align: center; }
+.ctl-levels .chip.on { color: #221704; background: var(--high); border-color: var(--high); }
+.ctl-levels .ctl-scenes { flex-grow: 1.5; }
+.ctl-scene-list { display: flex; flex-wrap: wrap; gap: 14px; }
+.ctl-scene-list .chip { min-height: 66px; padding: 0 24px; font-size: var(--fs-body); }
+.ctl-connect { max-width: 34em; padding: 24px; background: var(--bg-card); border: 1px dashed var(--border-hi); border-radius: var(--radius); }
+.ctl-connect p { margin: 0 0 20px; }
+.ctl-connect p, .ctl-pair-text, .ctl-pair-left { font-size: var(--fs-body); line-height: 1.5; }
+.ctl-pair-text, .ctl-pair-left { margin: 0; }
+.ctl-pair-left { color: var(--accent); font-weight: 700; }
+.ctl-speaker + .ctl-speaker { margin-top: var(--gap); }
+.ctl-now { display: flex; align-items: center; gap: 18px; }
+.ctl-art { position: relative; flex: 0 0 auto; width: clamp(96px, 8vw, 150px); aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); color: var(--text-faint); background: var(--bg-elevated); }
+.ctl-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ctl-track { font-size: var(--fs-card); font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ctl-keys { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 18px; }
+.ctl-key { display: grid; place-items: center; width: 76px; height: 76px; padding: 0; border-radius: 50%; }
+.ctl-key.main { width: 96px; height: 96px; color: #06212b; background: var(--accent); border-color: var(--accent); }
+.ctl-key:disabled { opacity: 0.35; }
+.ctl-volume { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+.ctl-volume .btn { flex: 0 0 auto; width: 76px; min-height: 60px; padding: 0; font-size: 30px; }
+.ctl-meter { position: relative; flex: 1; height: 60px; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg-elevated); }
+.ctl-meter i { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.28; }
+.ctl-meter span { position: relative; z-index: 1; font-size: var(--fs-meta); font-weight: 700; }

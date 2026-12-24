@@ -42,6 +42,10 @@ data/calendar_config.json*
 # equipment.json and home_facts.json -- never add this file to it.
 data/eero_token.json
 
+# Philips Hue bridge key -- controls every light. LOCAL to each Pi: never commit it
+# or back it up. If lost, press the bridge's button and connect again.
+data/hue.json
+
 # --- Backup config (holds your PRIVATE backup-repo URL) + any local backups ---
 deploy/backup.conf
 home-dashboard-backups/
