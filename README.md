@@ -305,10 +305,9 @@ Logging a replacement resets the item's age.
 **Home facts** holds the small things: filter sizes, paint colours, where the water
 shuts off. Leave out alarm codes and passwords; anyone in the room can read it.
 
-Equipment and its history stay on the Pi in the gitignored `data/equipment.json`,
-which is included in the nightly [backup](#backups). Home facts are in the
-gitignored `data/home_facts.json` (see [`home_facts.py`](home_facts.py)); the
-backup does not include them.
+The data stays on the Pi in the gitignored `data/equipment.json` and
+`data/home_facts.json` (see [`home_facts.py`](home_facts.py)). Both are included in
+the nightly [backup](#backups).
 
 ---
 
@@ -360,8 +359,8 @@ and sunset, and the kiosk returns to Home after 5 minutes without a touch.
 ## Backups
 
 Your live state is `data/tasks.json` (tasks + completion history),
-`data/family.json` (chores, shopping list, dinners) and `data/equipment.json`
-(what's in the house, its cost and service history). All are gitignored — they
+`data/family.json` (chores, shopping list, dinners), `data/equipment.json`
+(what's in the house, its cost and service history) and `data/home_facts.json`. All are gitignored — they
 never ride along with code pushes — so they need their own backup. `setup.sh`
 installs a **daily backup timer** (`home-dashboard-backup.timer`, 02:30, catches
 up after boot if the Pi was off) that runs [`deploy/backup.sh`](deploy/backup.sh):
@@ -403,13 +402,13 @@ sudo systemctl start home-dashboard.service
 ```
 
 The others restore the same way: copy a `family-….json` snapshot over
-`data/family.json`, or an `equipment-….json` one over `data/equipment.json`.
+`data/family.json`, and likewise for `equipment` and `home_facts`.
 
 > **Put a copy off the Pi.** Without `deploy/backup.conf`, snapshots live only on
 > the Pi's SD card — if the card fails, the data *and* its backups are gone. Set
 > `BACKUP_REMOTE` in `deploy/backup.conf` to a **private** git repo (SSH URL +
 > deploy key) so each backup is pushed off-device. Only `tasks.json`,
-> `family.json` and `equipment.json` are backed up — never the eero token, calendar links or other
+> `family.json`, `equipment.json` and `home_facts.json` are backed up — never the eero token, calendar links or other
 > secrets.
 
 ---
