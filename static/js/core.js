@@ -224,6 +224,18 @@ function tickClock() {
   if (t) t.textContent = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (d) d.textContent = now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   applyTimeOfDayTheme(now);
+  driftChrome(now);
+}
+
+// Protects the always-on panel: shifts the app bar and clock by a pixel or so
+// every few minutes, around a small loop. See "Burn-in mitigation" in style.css.
+const DRIFT_PATH = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [2, 2], [1, 2], [0, 2], [0, 1]];
+const DRIFT_MS = 3 * 60 * 1000;
+function driftChrome(now) {
+  const [x, y] = DRIFT_PATH[Math.floor(now / DRIFT_MS) % DRIFT_PATH.length];
+  const style = document.documentElement.style;
+  style.setProperty("--drift-x", x + "px");
+  style.setProperty("--drift-y", y + "px");
 }
 
 /* ---- App-bar badges ----------------------------------------------------- */

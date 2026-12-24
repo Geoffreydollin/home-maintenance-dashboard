@@ -783,16 +783,11 @@ select.field {
 .net-label-edit .btn { min-height: clamp(44px, 4.4vw, 54px); }
 
 /* ---- Burn-in mitigation (always-on panel) ------------------------------
-   Drift the static chrome a few pixels on a long, imperceptible cycle so no
-   element sits on the exact same pixels for hours. */
-@media (prefers-reduced-motion: no-preference) {
-  .appbar { animation: burnin-drift 149s ease-in-out infinite alternate; }
-  .ov-clock { animation: burnin-drift 173s ease-in-out infinite alternate; }
-}
-@keyframes burnin-drift {
-  from { transform: translate(0, 0); }
-  to   { transform: translate(3px, 2px); }
-}
+   Move the static chrome a pixel or so every few minutes (driftChrome in
+   core.js) so no element sits on the exact same pixels for hours. Never use a
+   continuous animation on the Home screen: however slow, it makes the Pi redraw
+   everything 60 times a second, blurred tiles included, and it runs hot. */
+.appbar, .ov-clock { transform: translate(var(--drift-x, 0), var(--drift-y, 0)); }
 
 /* ---- Optimistic completion (card fades out on tap) --------------------- */
 .card.is-completing {
@@ -880,17 +875,12 @@ html.kiosk, html.kiosk * { cursor: none !important; }
   transition: opacity 1.6s ease;
   will-change: opacity;
 }
-.ov-photo.show { opacity: 1; animation: ov-kenburns 26s ease-out both; }
-@keyframes ov-kenburns {
-  from { transform: scale(1.0); }
-  to   { transform: scale(1.07); }
-}
+.ov-photo.show { opacity: 1; }
 /* The overview content sits above the photo layer; keep it readable. */
 .ov-scroll.ov-has-photos { position: relative; z-index: 1; background: transparent; }
 .ov-has-photos .ov-time,
 .ov-has-photos .ov-date { text-shadow: 0 2px 20px rgba(0,0,0,0.70); }
 @media (prefers-reduced-motion: reduce) {
-  .ov-photo.show { animation: none; }
   .ov-photo { transition: opacity 0.4s ease; }
 }
 .ov-wrap {
