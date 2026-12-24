@@ -1194,6 +1194,44 @@ html.golden .ov-date, html.golden .ov-greet { color: #ffdcb5; }
 .chip.color.on { border-color: var(--text); }
 .chip.on .stars { color: inherit; }
 
+/* ---- Equipment app ------------------------------------------------------ */
+.eq-add.hidden { display: none; }
+.eq-empty { max-width: 34em; margin: 12vh auto 0; text-align: center; font-size: var(--fs-body); color: var(--text-dim); }
+.eq-empty h2 { margin: 0; font-size: var(--fs-title); color: var(--text); }
+.eq-empty p { margin: 16px 0 28px; line-height: 1.5; }
+.eq-sum { font-size: var(--fs-card); color: var(--text-dim); }
+.eq-sum strong { margin-right: 6px; font-size: 1.6em; color: var(--text); }
+.eq-years { display: grid; grid-template-columns: repeat(11, minmax(112px, 1fr)); gap: 8px; margin-top: 16px; overflow-x: auto; }
+.eq-year { min-height: 210px; padding: 12px 8px 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.eq-year.none { background: transparent; }
+.eq-year.none .eq-when { color: var(--text-faint); }
+.eq-year.now:not(.none) { border-color: var(--high); }
+.eq-when { font-size: var(--fs-card); font-weight: 800; text-align: center; }
+.eq-cost { min-height: 1.6em; font-size: var(--fs-meta); color: var(--text-dim); text-align: center; }
+.eq-chip {
+  display: block; width: 100%; min-height: 54px; margin-top: 8px; padding: 6px 4px; font: inherit; font-size: var(--fs-meta);
+  font-weight: 700; line-height: 1.2; color: var(--text); overflow-wrap: anywhere; cursor: pointer;
+  background: var(--bg-card-hi); border: 1px solid var(--border-hi); border-radius: 8px;
+}
+.eq-note { margin-top: 12px; font-size: var(--fs-meta); color: var(--text-dim); }
+.eq-head { margin: 28px 0 12px; font-size: var(--fs-card); font-weight: 800; }
+.eq-head span { margin-left: 8px; font-weight: 500; color: var(--text-dim); }
+.eq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.eq-card {
+  padding: 16px 18px; font: inherit; font-size: var(--fs-meta); color: var(--text-dim); text-align: left; cursor: pointer;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.eq-card.undated { border-style: dashed; border-color: var(--border-hi); }
+.eq-card.undated .eq-status { color: var(--accent); }
+.eq-card:active, .eq-chip:active { transform: scale(0.98); }
+.eq-card .urgency { display: block; }
+.eq-row { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.eq-row + .eq-row { margin-top: 6px; }
+.eq-name { font-size: var(--fs-body); font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.eq-status { color: var(--text); }
+.fam-form .text-field.year { flex: 0 0 7em; }
+.chip small { font-size: 0.8em; font-weight: 500; }
+
 /* ---- Across-the-room sizes on the wall panel (1920 px wide) ------------- */
 @media (min-width: 1600px) {
   :root {

@@ -7,6 +7,11 @@ data/tasks.json.v*.bak
 
 # Family app: names, chores, shopping, dinners. LOCAL to each Pi.
 data/family.json
+
+# Equipment app: what's in the house, its age and cost. LOCAL to each Pi.
+data/equipment.json
+
+# Left over if an atomic save is interrupted.
 data/.tmp-*
 
 # Network Monitor device store (personal: MACs/IPs/hostnames). LOCAL to each Pi.

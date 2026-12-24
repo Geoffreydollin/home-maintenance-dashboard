@@ -23,6 +23,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 import alerts
 import backup_status
 import calendar_feed
+import equipment
 import family
 import network
 import scheduler
@@ -381,6 +382,19 @@ def api_family():
     payload = request.get_json(silent=True)
     try:
         return jsonify(family.apply(payload if isinstance(payload, dict) else {}))
+    except (ValueError, TypeError) as err:
+        return jsonify({"error": str(err)}), 400
+
+
+@app.route("/api/equipment", methods=["GET", "POST"])
+def api_equipment():
+    """Big things that wear out, and the ten-year replacement plan. POST runs one
+    action and returns the same view as GET. See equipment.py."""
+    if request.method == "GET":
+        return jsonify(equipment.view())
+    payload = request.get_json(silent=True)
+    try:
+        return jsonify(equipment.apply(payload if isinstance(payload, dict) else {}))
     except (ValueError, TypeError) as err:
         return jsonify({"error": str(err)}), 400
 

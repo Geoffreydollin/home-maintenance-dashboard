@@ -281,6 +281,27 @@ weeks or months. The data stays on the Pi in the gitignored `data/family.json`
 
 ---
 
+## Equipment
+
+The big things that wear out, and when to budget for new ones. Pick what you have,
+add roughly when each was installed, and the top of the screen shows the next ten
+years: what is likely due in each, the cost, and the yearly average.
+
+Each item starts with a usual lifespan and a rough cost, both editable. Lifespans
+come from InterNACHI's
+[chart for Florida homes](https://www.nachi.org/florida-life-expectancy.htm), since
+heat, humidity and salt wear things out sooner here; the few it lacks (salt cell,
+pool screen, the pool pump's upper end) are from Florida trade sources. A tile
+roof is listed at 20-25 years because the waterproof layer under the tiles needs
+replacing then, though the tiles last far longer. Costs are mid-range 2026 prices:
+good for planning, not a quote. Elsewhere, edit `CATALOG` in
+[`equipment.py`](equipment.py).
+
+The data stays on the Pi in the gitignored `data/equipment.json`; the nightly
+backup does not include it.
+
+---
+
 ## Weather
 
 A **Weather** app (and a tile on the Home overview) shows current conditions,
@@ -610,6 +631,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 ├── app.py                       # Flask backend + JSON API
 ├── scheduler.py                 # all recurrence / due-date math
 ├── storage.py                   # atomic JSON load/save + first-run seeding
+├── equipment.py                 # Equipment app: lifespans, costs, the plan
 ├── test_scheduler.py            # unit tests for the date logic
 ├── test_scheduler_seasons.py    # ... custom intervals, seasons, migration, task API
 ├── requirements.txt             # Flask
@@ -624,6 +646,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 │       ├── core.js              # kiosk shell: app bar, overlay, clock/health, theming
 │       ├── app-home-overview.js # Home — at-a-glance landing (clock + tiles)
 │       ├── app-home.js          # Tasks — the maintenance app (Due Soon / Upcoming / Log / Settings)
+│       ├── app-equipment.js     # Equipment — ages, lifespans, ten-year replacement plan
 │       ├── app-network.js       # Network — device presence + eero data usage
 │       └── app-template.js      # copy-me skeleton for a new app
 ├── deploy/
@@ -648,5 +671,6 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 | `POST` | `/api/tasks/<id>/trigger` | Surface an `as_needed` task as due now. |
 | `PATCH` | `/api/tasks/<id>` | Edit `diy_status` / `priority` / `active` / `next_due`, or the schedule: `frequency` / `interval` / `days_of_week` / `months`. |
 | `GET` / `POST` | `/api/family` | Chores, shopping, dinners. `POST` runs one `action` (see `family.py`) and returns the new state. |
+| `GET` / `POST` | `/api/equipment` | Equipment and the ten-year plan. `POST` runs one `action` (see `equipment.py`) and returns the new state. |
 | `POST` | `/api/tasks` | Add a task: `name`, `category`, and schedule fields as above. |
 | `GET` | `/api/history` | Completion log, newest first, with task names. |
