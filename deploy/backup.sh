@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# backup.sh -- snapshot data/tasks.json (home-maintenance state) and
-# data/family.json (chores, shopping list, dinners).
+# backup.sh -- snapshot data/tasks.json (home-maintenance state),
+# data/family.json (chores, shopping list, dinners) and data/equipment.json
+# (what's in the house, its age and cost).
 #
 # Two layers, both optional-friendly:
 #   1. LOCAL  -- timestamped copies under $BACKUP_DIR/history, pruned to the
@@ -17,14 +18,14 @@ set -euo pipefail
 
 APPDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# SECURITY: back up ONLY the files named here: tasks.json and family.json. Never
-# add data/eero_token.json (an account-equivalent credential),
+# SECURITY: back up ONLY the files named here: tasks.json, family.json and
+# equipment.json. Never add data/eero_token.json (an account-equivalent credential),
 # data/calendar_config.json (secret calendar links) or data/network_devices.json
 # (personal MAC/IP inventory) -- the git layer below pushes whatever lands in
 # $BACKUP_DIR to a remote, and a credential pushed to any remote is a credential
 # leaked. The token is cheap to recreate with eero_login.py; the device store
 # self-rebuilds.
-NAMES=(tasks family)     # data/<name>.json
+NAMES=(tasks family equipment)     # data/<name>.json
 
 # ---- Defaults (overridable in deploy/backup.conf) ------------------------- #
 BACKUP_DIR="${HOME}/home-dashboard-backups"
@@ -43,7 +44,7 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 saved=0
 for name in "${NAMES[@]}"; do
   src="$APPDIR/data/$name.json"
-  # family.json doesn't exist until someone uses the Family app.
+  # The last two don't exist until someone uses those apps.
   [ -f "$src" ] || continue
   mkdir -p "$BACKUP_DIR/history"
   cp "$src" "$BACKUP_DIR/history/$name-$stamp.json"

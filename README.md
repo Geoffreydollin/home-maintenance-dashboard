@@ -130,7 +130,7 @@ What `setup.sh` does:
    - `home-dashboard.service` — runs `app.py` (the backend; `Restart=always`).
    - `home-dashboard-kiosk.service` — runs `cage -s -- deploy/start-kiosk.sh`,
      which waits for the backend's `/healthz` then execs Chromium with kiosk flags.
-   - `home-dashboard-backup.service` + `.timer` — daily backup of `tasks.json` and `family.json`
+   - `home-dashboard-backup.service` + `.timer` — daily backup of your live data
      (see [Backups](#backups)).
 4. Sets the default boot target to `multi-user.target` (console, no desktop) so
    `cage` owns the screen, enables the services, and disables console screen
@@ -297,8 +297,8 @@ replacing then, though the tiles last far longer. Costs are mid-range 2026 price
 good for planning, not a quote. Elsewhere, edit `CATALOG` in
 [`equipment.py`](equipment.py).
 
-The data stays on the Pi in the gitignored `data/equipment.json`; the nightly
-backup does not include it.
+The data stays on the Pi in the gitignored `data/equipment.json` and is included
+in the nightly [backup](#backups).
 
 ---
 
@@ -349,8 +349,9 @@ and sunset, and the kiosk returns to Home after 5 minutes without a touch.
 
 ## Backups
 
-Your live state is `data/tasks.json` (tasks + completion history) and
-`data/family.json` (chores, shopping list, dinners). Both are gitignored — they
+Your live state is `data/tasks.json` (tasks + completion history),
+`data/family.json` (chores, shopping list, dinners) and `data/equipment.json`
+(what's in the house, its age and cost). All are gitignored — they
 never ride along with code pushes — so they need their own backup. `setup.sh`
 installs a **daily backup timer** (`home-dashboard-backup.timer`, 02:30, catches
 up after boot if the Pi was off) that runs [`deploy/backup.sh`](deploy/backup.sh):
@@ -391,14 +392,14 @@ cp ~/home-dashboard-backups/history/tasks-YYYYmmdd-HHMMSS.json data/tasks.json
 sudo systemctl start home-dashboard.service
 ```
 
-Family data restores the same way: copy a `family-….json` snapshot over
-`data/family.json`.
+The others restore the same way: copy a `family-….json` snapshot over
+`data/family.json`, or an `equipment-….json` one over `data/equipment.json`.
 
 > **Put a copy off the Pi.** Without `deploy/backup.conf`, snapshots live only on
 > the Pi's SD card — if the card fails, the data *and* its backups are gone. Set
 > `BACKUP_REMOTE` in `deploy/backup.conf` to a **private** git repo (SSH URL +
-> deploy key) so each backup is pushed off-device. Only `tasks.json`
-> and `family.json` are backed up — never the eero token, calendar links or other
+> deploy key) so each backup is pushed off-device. Only `tasks.json`,
+> `family.json` and `equipment.json` are backed up — never the eero token, calendar links or other
 > secrets.
 
 ---
@@ -655,7 +656,7 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 │   ├── home-dashboard-backup.service   # daily backup unit (templated)
 │   ├── home-dashboard-backup.timer     # schedules the backup (02:30 daily)
 │   ├── start-kiosk.sh                  # waits for backend, execs Chromium kiosk
-│   ├── backup.sh                       # snapshots tasks + family data (local + optional git)
+│   ├── backup.sh                       # snapshots the live data files (local + optional git)
 │   └── backup.conf.example             # copy to backup.conf (gitignored) to configure
 ├── setup.sh                     # installs deps + services (run on the Pi)
 └── update.sh                    # git pull + restart services

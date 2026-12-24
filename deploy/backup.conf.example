@@ -16,8 +16,8 @@ KEEP=60
 
 # ---- Off-device backup (recommended) -------------------------------------
 # A PRIVATE git repo to push snapshots to, so a copy lives off the Pi.
-# Your live tasks.json and family.json contain real home and family data, so this
-# repo MUST be private.
+# Your live tasks.json, family.json and equipment.json contain real home and
+# family data, so this repo MUST be private.
 # Leave empty for local-only backups.
 #
 # Use an SSH URL and put a deploy key on the Pi so the timer can push with no
