@@ -110,12 +110,12 @@ def _find(items: list[dict], item_id) -> dict:
     raise ValueError("not found")
 
 
-def _save(items: list[dict], item_id, fields: dict) -> None:
+def _save(items: list[dict], item_id, fields: dict, limit: int = MAX_ITEMS) -> None:
     """Update the item with this id, or add a new one if there is no id."""
     if item_id:
         _find(items, item_id).update(fields)
         return
-    if len(items) >= MAX_ITEMS:
+    if len(items) >= limit:
         raise ValueError("list is full")
     items.append({"id": uuid.uuid4().hex[:10], **fields})
 

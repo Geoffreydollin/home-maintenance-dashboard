@@ -121,30 +121,15 @@
 
   /* ---- Dialogs ------------------------------------------------------------ */
   function dialog(title, body, after) {
-    openOverlay(`
-      <div class="detail-head"><h2 class="detail-title">${esc(title)}</h2>
-        <button class="btn close" aria-label="Close">&times;</button></div>
-      <div class="fam-form">${body}</div>`, (card) => {
-      card.querySelector(".btn.close").addEventListener("click", closeOverlay);
-      after(card.querySelector(".fam-form"), async (action, fields) => {
-        if (await act(action, fields)) closeOverlay();
-      });
-    });
+    openForm(title, body, (form) => after(form, async (action, fields) => {
+      if (await act(action, fields)) closeOverlay();
+    }));
   }
   const field = (value, placeholder, max) =>
     `<input class="osk-input text-field" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}">`;
   const actions = (canDelete, save = "Save") => `<div class="detail-actions">
     <button class="btn primary save">${save}</button>
     ${canDelete ? '<button class="btn danger delete">Remove</button>' : ""}</div>`;
-
-  // A row of chips where tapping one selects it. Returns a getter.
-  function pickOne(box, selected) {
-    const chips = [...box.children];
-    const paint = () => chips.forEach((c) => c.classList.toggle("on", c.dataset.value === selected));
-    chips.forEach((c) => c.addEventListener("click", () => { selected = c.dataset.value; paint(); }));
-    paint();
-    return () => selected;
-  }
 
   function askWho(c) {
     dialog("Who did it?", `<div class="sched-row">${data.people.map((p) =>

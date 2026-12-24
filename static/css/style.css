@@ -1229,6 +1229,20 @@ html.golden .ov-date, html.golden .ov-greet { color: #ffdcb5; }
 .eq-row + .eq-row { margin-top: 6px; }
 .eq-name { font-size: var(--fs-body); font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
 .eq-status { color: var(--text); }
+.eq-nav { display: flex; align-items: center; gap: 14px; }
+.eq-intro { max-width: 46em; margin: 24px 0; font-size: var(--fs-body); line-height: 1.5; color: var(--text-dim); }
+.eq-facts { font-size: var(--fs-meta); color: var(--text-dim); }
+.eq-sub { margin: 12px 0 0; font-size: var(--fs-body); font-weight: 800; }
+.eq-sub span { margin-left: 8px; font-weight: 500; color: var(--text-dim); }
+.eq-task { display: flex; justify-content: space-between; gap: 16px; font-size: var(--fs-meta); }
+.eq-task span + span { color: var(--text-dim); text-align: right; }
+.svc-cost { display: flex; align-items: center; padding: 0 18px; font-size: var(--fs-body); font-weight: 700; }
+.svc-month { min-width: 9em; text-align: center; font-size: var(--fs-card); font-weight: 800; }
+.svc-pair { display: grid; grid-template-columns: 1fr 9em; gap: 10px; }
+.fact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; }
+.eq-card.fact { display: flex; flex-direction: column; }
+.fact-name { display: block; font-size: var(--fs-meta); color: var(--text-dim); }
+.fact-value { display: block; margin-top: 6px; font-size: var(--fs-card); font-weight: 800; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
 .fam-form .text-field.year { flex: 0 0 7em; }
 .chip small { font-size: 0.8em; font-weight: 500; }
 

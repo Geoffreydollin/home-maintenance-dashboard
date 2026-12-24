@@ -11,6 +11,9 @@ data/family.json
 # Equipment app: what's in the house, its age and cost. LOCAL to each Pi.
 data/equipment.json
 
+# Home facts: shutoff locations, filter sizes, paint. LOCAL to each Pi.
+data/home_facts.json
+
 # Left over if an atomic save is interrupted.
 data/.tmp-*
 

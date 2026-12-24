@@ -1,9 +1,10 @@
 /* =========================================================================
    Equipment: the big things that wear out, and when to budget for new ones
    -------------------------------------------------------------------------
-   A ten-year plan across the top (what's likely due each year, and the cost),
-   then a card per item. Every change is a POST to /api/equipment, which answers
-   with the whole new state and does all the sums (see equipment.py).
+   Three tabs: the ten-year plan with a card per item, the service history (who
+   fixed what, when), and home facts (home-facts.js). Every change is a POST to
+   /api/equipment, which answers with the whole new state and does all the sums
+   (see equipment.py).
    ========================================================================= */
 (function () {
   const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" ' +
@@ -11,8 +12,9 @@
     '<rect x="5" y="2.5" width="14" height="19" rx="2"/><circle cx="12" cy="13.5" r="4"/>' +
     '<path d="M8.5 6h1M12 6h3.5"/></svg>';
 
-  let data = null, root = null, poll = null;
+  let data = null, root = null, poll = null, tab = "plan";
 
+  const MAX_COST = 500000;   // as in equipment.py
   const money = (n) => "$" + n.toLocaleString("en-US");
   // The plan is a rough guess, so its totals shouldn't look exact.
   const about = (n) => money(n >= 10000 ? Math.round(n / 500) * 500 : Math.round(n / 50) * 50);
@@ -31,7 +33,12 @@
   function render() {
     if (!root || !data) return;
     const main = root.querySelector("main");
-    root.querySelector(".eq-add").classList.toggle("hidden", !data.items.length);
+    root.querySelectorAll(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    const add = root.querySelector(".eq-add");
+    add.textContent = { plan: "+ Add", history: "+ Log work", facts: "+ Add a fact" }[tab];
+    add.classList.toggle("hidden", tab === "plan" && !data.items.length);
+    if (tab === "facts") return HomeFacts.show(main);
+    if (tab === "history") return renderHistory(main);
     if (!data.items.length) {
       main.innerHTML = `<div class="eq-empty"><h2>See big replacements coming</h2>
         <p>Pick what you have, add roughly when each was installed, and this shows
@@ -69,38 +76,164 @@
       <div class="eq-note">Based on how long things usually last in Florida, at today's prices.
         &ldquo;Now&rdquo; means it's reached its usual age, not that it's broken.</div></section>`);
     box.querySelectorAll(".eq-chip").forEach((b) =>
-      b.addEventListener("click", () => edit(byId[b.dataset.id])));
+      b.addEventListener("click", () => detail(byId[b.dataset.id])));
     return box;
   }
+
+  const status = (i) => (!i.due ? "Tap to add the year"
+    : i.due < data.this_year ? "Past its usual life"
+    : i.due === data.this_year ? "At its usual life" : `Likely around ${i.due}`);
+  const age = (i) => (i.due ? `${i.year} · ${i.age ? `${years(i.age)} old` : "new"}` : "");
 
   function cards(items) {
     const grid = el('<div class="eq-grid"></div>');
     for (const i of items) {
       const used = i.due ? Math.max(0.03, Math.min(1, i.age / i.life)) : 0;
-      const status = !i.due ? "Tap to add the year"
-        : i.due < data.this_year ? "Past its usual life"
-        : i.due === data.this_year ? "At its usual life" : `Likely around ${i.due}`;
       const card = el(`<button class="eq-card ${i.due ? "" : "undated"}">
         <span class="eq-row"><span class="eq-name">${esc(i.name)}</span>
           <span class="eq-price">${i.cost == null ? "" : money(i.cost)}</span></span>
-        <span class="eq-row"><span class="eq-status">${status}</span>
-          <span>${i.due ? `${i.year} · ${i.age ? `${years(i.age)} old` : "new"}` : ""}</span></span>
+        <span class="eq-row"><span class="eq-status">${status(i)}</span>
+          <span>${age(i)}</span></span>
         ${i.due ? `<span class="urgency"><i style="width:${Math.round(used * 100)}%;` +
           `background:hsl(${Math.round(145 * (1 - used))} 72% 55%)"></i></span>` : ""}</button>`);
-      card.addEventListener("click", () => edit(i));
+      card.addEventListener("click", () => (i.due ? detail(i) : edit(i)));
       grid.append(card);
     }
     return grid;
   }
 
+  /* ---- Service history ---------------------------------------------------- */
+  const monthName = (m) => parseDate(m + "-01").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  const sum = (list) => list.reduce((n, s) => n + (s.cost || 0), 0);
+
+  // `named` adds which item it was, for lists that mix them.
+  function serviceRow(s, named) {
+    const title = [named && (s.item_name || s.note), s.work].filter(Boolean).join(": ");
+    const sub = [named && !s.item_name ? "" : s.note, s.who].filter(Boolean).join(" · ");
+    const row = el(`<button class="fam-row svc"><span class="fam-day">${monthName(s.month)}</span>
+      <span class="fam-main"><span class="fam-text"><span class="fam-title">${esc(title)}</span>
+        ${sub ? `<span class="fam-sub">${esc(sub)}</span>` : ""}</span></span>
+      <span class="svc-cost">${s.cost == null ? "" : money(s.cost)}</span></button>`);
+    row.addEventListener("click", () => logWork(s));
+    return row;
+  }
+
+  function renderHistory(main) {
+    if (!data.service.length) {
+      main.innerHTML = `<p class="eq-intro">Log repairs and service visits here, so you can see who did what,
+        when, and what it cost. Tasks you mark done show on each item's own page.</p>`;
+      return;
+    }
+    const byYear = {};
+    data.service.forEach((s) => (byYear["y" + s.month.slice(0, 4)] ??= []).push(s));
+    main.replaceChildren(...Object.entries(byYear).flatMap(([y, list]) => [
+      heading(y.slice(1), sum(list) ? `${money(sum(list))} spent` : ""),
+      ...list.map((s) => serviceRow(s, true))]));
+  }
+
+  // One item: its age, what's been done to it, and the tasks that look after it.
+  async function detail(i) {
+    let state = null;
+    if (i.tasks.length) {
+      try { state = await (await fetch("/api/state")).json(); } catch (e) { /* skip the tasks */ }
+    }
+    if (!root) return;                         // left the app meanwhile
+    const log = data.service.filter((s) => s.item === i.id);
+    openForm(i.name, `
+      <div class="eq-facts">${esc(status(i))} · Installed ${age(i)}${i.cost == null ? "" : ` · About ${money(i.cost)} to replace`}</div>
+      <div class="detail-actions"><button class="btn primary log">Log work</button>
+        <button class="btn edit">Change details</button></div>
+      <h3 class="eq-sub">Service history <span>${sum(log) ? `${money(sum(log))} spent` : ""}</span></h3>
+      <div class="svc-list"></div>
+      ${state ? `<h3 class="eq-sub">Looking after it</h3>${i.tasks.map((id) => taskLine(state, id)).join("")}` : ""}`,
+    (form) => {
+      form.querySelector(".svc-list").replaceChildren(...(log.length ? log.map((s) => serviceRow(s))
+        : [el('<div class="sched-hint">Nothing logged yet.</div>')]));
+      form.querySelector(".log").addEventListener("click", () => logWork(null, i));
+      form.querySelector(".edit").addEventListener("click", () => edit(i));
+    });
+  }
+
+  function taskLine(state, id) {
+    const task = state.tasks.find((t) => t.id === id);
+    if (!task || !task.active) return "";
+    const last = state.history.filter((h) => h.task_id === id).map((h) => h.completed_at).sort().pop();
+    if (!last && task.frequency === "as_needed") return "";   // no repair is good news
+    const next = task.next_due ? `next ${fmtDate(task.next_due)}` : "";
+    return `<div class="eq-task"><span>${esc(task.name)}</span><span>${
+      [last ? `Done ${fmtDate(last)}` : "No record yet", next].filter(Boolean).join(" · ")}</span></div>`;
+  }
+
   /* ---- Dialogs ------------------------------------------------------------ */
-  function dialog(title, body, after) {
-    openOverlay(`
-      <div class="detail-head"><h2 class="detail-title">${esc(title)}</h2>
-        <button class="btn close" aria-label="Close">&times;</button></div>
-      <div class="fam-form">${body}</div>`, (card) => {
-      card.querySelector(".btn.close").addEventListener("click", closeOverlay);
-      after(card.querySelector(".fam-form"));
+  function whichItem() {
+    const items = [...data.items].sort((a, b) => a.name.localeCompare(b.name));
+    openForm("What was worked on?", `<div class="sched-row">
+      ${items.map((i) => `<button class="chip pick">${esc(i.name)}</button>`).join("")}
+      <button class="chip house">Something else in the house</button></div>`,
+    (form) => {
+      form.querySelectorAll(".pick").forEach((b, n) => b.addEventListener("click", () => logWork(null, items[n])));
+      form.querySelector(".house").addEventListener("click", () => logWork(null, null));
+    });
+  }
+
+  // Edit entry `s`, or log new work on `item` (null = the house in general).
+  function logWork(s, item) {
+    const itemId = s ? s.item : item && item.id;
+    const title = s ? s.item_name || "House" : item ? item.name : "House";
+    const kinds = data.work.filter((w) => itemId || w !== "Replaced" || (s && s.work === w));
+    const now = new Date();
+    let month = s ? parseDate(s.month + "-01") : new Date(now.getFullYear(), now.getMonth(), 1);
+    openForm(title, `
+      <div class="sched-row work">${kinds.map((w) => `<button class="chip" data-value="${w}">${w}</button>`).join("")}</div>
+      <div class="sched-row"><button class="btn sched-step less" aria-label="Month before">&lsaquo;</button>
+        <span class="svc-month"></span><button class="btn sched-step more" aria-label="Month after">&rsaquo;</button></div>
+      <input class="osk-input text-field note" maxlength="80" value="${esc(s ? s.note : "")}"
+        placeholder="${itemId ? "What was done (optional)" : "What was worked on, like: front door lock"}">
+      <div class="svc-pair"><input class="osk-input text-field who" maxlength="40" value="${esc(s ? s.who : "")}" placeholder="Who did it (optional)">
+        <input class="osk-input text-field cost" maxlength="6" value="${s && s.cost != null ? s.cost : ""}" placeholder="Cost in $"></div>
+      ${data.helpers.length ? `<div class="sched-row">${data.helpers.map((h) =>
+        `<button class="chip helper">${esc(h)}</button>`).join("")}</div>` : ""}
+      <div class="detail-actions"><button class="btn primary save">Save</button>
+        ${s ? '<button class="btn danger delete">Remove</button>' : ""}</div>`,
+    (form) => {
+      const q = (x) => form.querySelector(x);
+      const work = pickOne(q(".work"), s ? s.work : data.work[0]);
+      const step = (n) => {
+        month = new Date(month.getFullYear(), month.getMonth() + n, 1);
+        q(".svc-month").textContent = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+        q(".more").disabled = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
+      };
+      step(0);
+      q(".less").addEventListener("click", () => step(-1));
+      q(".more").addEventListener("click", () => step(1));
+      digitsOnly(q(".cost"));
+      form.querySelectorAll(".helper").forEach((b, n) =>
+        b.addEventListener("click", () => { q(".who").value = data.helpers[n]; }));
+
+      q(".save").addEventListener("click", async () => {
+        const [note, who, cost] = [".note", ".who", ".cost"].map((x) => q(x).value.trim());
+        if (!itemId && !note) return toast("Type what was worked on first");
+        if (Number(cost) > MAX_COST) return toast(`The most it can hold is ${money(MAX_COST)}`);
+        const ok = await act("service_save", { id: s && s.id, item: itemId || null, work: work(), note, who,
+          month: `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`,
+          cost: cost ? Number(cost) : null });
+        if (ok) { closeOverlay(); toast("Saved"); }
+      });
+      if (s) q(".delete").addEventListener("click", async () => {
+        if (!await act("service_remove", { id: s.id })) return;
+        closeOverlay();
+        const { item: on, month: m, work: w, note, who, cost } = s;
+        toast("Removed", { actionLabel: "Undo", duration: 6000,
+          onAction: () => act("service_save", { item: on, month: m, work: w, note, who, cost }) });
+      });
+    });
+  }
+
+  function digitsOnly(input, then = () => {}) {
+    input.addEventListener("input", () => {
+      const digits = input.value.replace(/\D/g, "");
+      if (digits !== input.value) input.value = digits;
+      then();
     });
   }
 
@@ -108,7 +241,7 @@
     const have = {};
     data.items.forEach((i) => { have[i.kind] = (have[i.kind] || 0) + 1; });
     const groups = [...new Set(data.catalog.map((c) => c.group))];
-    dialog("What do you have?", `
+    openForm("What do you have?", `
       ${groups.map((g) => `<div class="sched-hint">${esc(g)}</div><div class="sched-row">${
         data.catalog.filter((c) => c.group === g).map((c) =>
           `<button class="chip kind" data-kind="${c.kind}">${esc(c.name)}${
@@ -139,7 +272,7 @@
     const usual = item && item.usual;
     const input = (cls, value, placeholder, max) =>
       `<input class="osk-input text-field ${cls}" maxlength="${max}" value="${esc(String(value ?? ""))}" placeholder="${placeholder}">`;
-    dialog(item ? item.name : "Something else", `
+    openForm(item ? item.name : "Something else", `
       <div class="sched-hint">Name</div>${input("name", item && item.name, "What is it?", 30)}
       <div class="sched-hint">Year installed</div>
       <div class="sched-row">${input("year", item && item.year, "Year", 4)}
@@ -163,13 +296,8 @@
       };
       q(".less").addEventListener("click", () => { life--; paint(); });
       q(".more").addEventListener("click", () => { life++; paint(); });
-      for (const f of [q(".year"), q(".cost")]) {
-        f.addEventListener("input", () => {
-          const digits = f.value.replace(/\D/g, "");
-          if (digits !== f.value) f.value = digits;
-          paint();
-        });
-      }
+      digitsOnly(q(".year"), paint);
+      digitsOnly(q(".cost"));
       form.querySelectorAll(".ago").forEach((b) =>
         b.addEventListener("click", () => { q(".year").value = b.dataset.year; paint(); }));
       paint();
@@ -179,15 +307,14 @@
         const name = q(".name").value.trim(), year = number(".year"), cost = number(".cost");
         if (!name) return toast("Type a name first");
         if (year !== null && (year < 1900 || year > now)) return toast(`The year should be between 1900 and ${now}`);
-        if (cost > 500000) return toast("The most it can hold is $500,000");
+        if (cost > MAX_COST) return toast(`The most it can hold is ${money(MAX_COST)}`);
         if (await act("save", { id: item && item.id, name, year, life, cost })) closeOverlay();
       });
       if (item) q(".delete").addEventListener("click", async () => {
         if (!await act("remove", { id: item.id })) return;
         closeOverlay();
-        const { kind, name, year, life: was, cost } = item;
         toast(`${item.name} removed`, { actionLabel: "Undo", duration: 6000,
-          onAction: () => act("save", { kind, name, year, life: was, cost }) });
+          onAction: () => act("restore", { id: item.id }) });
       });
     });
   }
@@ -207,13 +334,25 @@
   function mount(r) {
     root = r;
     data = null;
+    tab = "plan";
     root.innerHTML = `
       <header class="topbar">
         <div class="topbar-left"><h1>Equipment</h1></div>
-        <button class="small-btn go eq-add hidden">+ Add</button>
+        <div class="eq-nav"><button class="small-btn go eq-add hidden"></button>
+          <nav class="topbar-nav">
+            <button class="navbtn" data-tab="plan">Plan</button>
+            <button class="navbtn" data-tab="history">Service history</button>
+            <button class="navbtn" data-tab="facts">Home facts</button>
+          </nav></div>
       </header>
       <main class="app-scroll"></main>`;
-    root.querySelector(".eq-add").addEventListener("click", choose);
+    root.querySelector(".eq-add").addEventListener("click", () =>
+      ({ plan: choose, history: whichItem, facts: () => HomeFacts.edit() })[tab]());
+    root.querySelectorAll(".navbtn").forEach((b) => b.addEventListener("click", () => {
+      tab = b.dataset.tab;
+      root.querySelector("main").scrollTop = 0;
+      render();
+    }));
     poll = pollEvery(30 * 60 * 1000, refresh);     // only matters at New Year
   }
 

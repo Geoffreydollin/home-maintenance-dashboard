@@ -5,7 +5,7 @@ equipment.py
 The big things in the house that wear out: when each was installed, how long it
 usually lasts, and roughly what replacing it costs. From that, view() works out
 what is likely to need replacing in the next ten years and what that averages a
-year.
+year. It also keeps the service history: who fixed what, when, and for how much.
 
 Kept in data/equipment.json, which is gitignored: this repo is public. The front
 end sends one action at a time to apply(), as with family.py.
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from datetime import date
 
@@ -25,6 +26,7 @@ DATA_FILE = os.path.join(storage.DATA_DIR, "equipment.json")
 HORIZON = 10          # years ahead in the plan
 MAX_LIFE = 100
 MAX_COST = 500_000
+MAX_SERVICE = 2000    # history entries
 
 # key: (name, group, shortest and longest usual life in years, rough cost in $).
 # Only starting points; every item can be edited on the wall.
@@ -62,15 +64,40 @@ CATALOG = {
     "pool-screen":    ("Pool screen", "Pool", 7, 12, 4000),
 }
 
+# Maintenance tasks (ids from seed_tasks.json) that look after each kind, so an
+# item's page can show when they were last done.
+_ROOF = ["roof-pro-inspect", "roof-gutter-visual", "roof-repair"]
+TASKS = {
+    "roof-shingle": _ROOF, "roof-tile": _ROOF, "roof-metal": _ROOF,
+    "ac": ["hvac-filter", "hvac-drain-line", "hvac-condenser", "hvac-pro-service", "hvac-repair"],
+    "water-heater": ["plumb-water-heater"],
+    "softener": ["water-softener-salt", "water-softener-filter"],
+    "paint": ["ext-paint-inspect", "ext-stucco-caulk", "ext-pressure-wash"],
+    "gutters": ["roof-gutter-visual"],
+    "garage-opener": ["garage-annual", "garage-spring"],
+    "smoke": ["safety-detector-test", "safety-detectors"],
+    "fridge": ["appl-fridge-coils"],
+    "dishwasher": ["appl-dishwasher"],
+    "washer": ["appl-washer-hoses"],
+    "dryer": ["appl-dryer-vent"],
+    "pool-pump": ["pool-service", "pool-filter"],
+    "pool-heater": ["pool-heater"],
+    "pool-surface": ["pool-service"],
+    "pool-screen": ["screen-inspect", "screen-repair"],
+}
+
+# What a service entry can be.
+WORK = ("Serviced", "Repaired", "Replaced", "Inspected")
+
 _lock = threading.Lock()
 
 
 def _read() -> dict:
     try:
         with open(DATA_FILE, encoding="utf-8") as fh:
-            return {"version": 1, "items": [], **json.load(fh)}
+            return {"version": 1, "items": [], "service": [], **json.load(fh)}
     except FileNotFoundError:
-        return {"version": 1, "items": []}
+        return {"version": 1, "items": [], "service": []}
 
 
 def _usual_life(kind: str) -> int:
@@ -89,11 +116,14 @@ def view(today: date | None = None, state: dict | None = None) -> dict:
 
     items = []
     for i in state["items"]:
+        if i.get("removed"):
+            continue
         due = i["year"] + i["life"] if i["year"] else None
         usual = CATALOG.get(i["kind"])
         items.append({**i, "due": due,
                       "age": this_year - i["year"] if i["year"] else None,
-                      "usual": list(usual[2:4]) if usual else None})
+                      "usual": list(usual[2:4]) if usual else None,
+                      "tasks": TASKS.get(i["kind"], [])})
     items.sort(key=lambda i: (i["due"] or 0, i["name"].lower()))
 
     # The first column is everything already at the end of its usual life. Each
@@ -104,12 +134,20 @@ def view(today: date | None = None, state: dict | None = None) -> dict:
         years.append({"year": year, "items": [i["id"] for i in here],
                       "cost": sum(i["cost"] or 0 for i in here)})
     total = sum(y["cost"] for y in years)
+
+    names = {i["id"]: i["name"] for i in state["items"]}
+    # Newest first; within a month, the last one entered first.
+    service = sorted(reversed(state["service"]), key=lambda s: s["month"], reverse=True)
+    helpers = list(dict.fromkeys(s["who"] for s in service if s["who"]))
     return {
         "this_year": this_year,
         "items": items,
         "years": years,
         "total": total,
         "per_year": round(total / HORIZON),
+        "service": [{**s, "item_name": names.get(s["item"])} for s in service],
+        "helpers": helpers[:6],
+        "work": WORK,
         "catalog": [{"kind": k, "name": c[0], "group": c[1]} for k, c in CATALOG.items()],
     }
 
@@ -150,10 +188,41 @@ def save(state, p, today):
 
 
 def remove(state, p, today):
-    state["items"].remove(_find(state["items"], p.get("id")))
+    """Hide an item, so Undo can bring it back and its service history keeps its
+    name. Ones hidden earlier that have no history are dropped for good."""
+    item = _find(state["items"], p.get("id"))
+    used = {s["item"] for s in state["service"]}
+    state["items"] = [i for i in state["items"] if not i.get("removed") or i["id"] in used]
+    item["removed"] = True
 
 
-ACTIONS = {"add": add, "save": save, "remove": remove}
+def restore(state, p, today):
+    _find(state["items"], p.get("id")).pop("removed", None)
+
+
+def service_save(state, p, today):
+    """Log work, or change an entry. `item` is null for the house in general."""
+    month, work, cost = str(p.get("month")), p.get("work"), p.get("cost")
+    if not re.fullmatch(r"(19|20)\d\d-(0[1-9]|1[0-2])", month) or month > today.isoformat()[:7]:
+        raise ValueError("bad month")
+    if work not in WORK:
+        raise ValueError("bad work")
+    item = _find(state["items"], p["item"]) if p.get("item") else None
+    # Without an item, the note is the only thing saying what was worked on.
+    note = _text(p.get("note"), 80) if p.get("note") or not item else ""
+    _save(state["service"], p.get("id"), {
+        "item": item and item["id"], "month": month, "work": work, "note": note,
+        "who": _text(p["who"], 40) if p.get("who") else "",
+        "cost": None if cost is None else _whole(cost, 0, MAX_COST, "cost")}, MAX_SERVICE)
+    if item and work == "Replaced":     # logging an old replacement can't age it
+        item["year"] = max(item["year"] or 0, int(month[:4]))
+
+
+def service_remove(state, p, today):
+    state["service"].remove(_find(state["service"], p.get("id")))
+
+
+ACTIONS = {f.__name__: f for f in (add, save, remove, restore, service_save, service_remove)}
 
 
 def apply(payload: dict, today: date | None = None) -> dict:

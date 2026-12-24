@@ -25,6 +25,7 @@ import backup_status
 import calendar_feed
 import equipment
 import family
+import home_facts
 import network
 import scheduler
 import storage
@@ -395,6 +396,18 @@ def api_equipment():
     payload = request.get_json(silent=True)
     try:
         return jsonify(equipment.apply(payload if isinstance(payload, dict) else {}))
+    except (ValueError, TypeError) as err:
+        return jsonify({"error": str(err)}), 400
+
+
+@app.route("/api/home-facts", methods=["GET", "POST"])
+def api_home_facts():
+    """Filter sizes, paint colours, shutoff locations. See home_facts.py."""
+    if request.method == "GET":
+        return jsonify(home_facts.view())
+    payload = request.get_json(silent=True)
+    try:
+        return jsonify(home_facts.apply(payload if isinstance(payload, dict) else {}))
     except (ValueError, TypeError) as err:
         return jsonify({"error": str(err)}), 400
 

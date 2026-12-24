@@ -2,7 +2,7 @@
 #
 # backup.sh -- snapshot data/tasks.json (home-maintenance state),
 # data/family.json (chores, shopping list, dinners) and data/equipment.json
-# (what's in the house, its age and cost).
+# (what's in the house, its cost and service history).
 #
 # Two layers, both optional-friendly:
 #   1. LOCAL  -- timestamped copies under $BACKUP_DIR/history, pruned to the

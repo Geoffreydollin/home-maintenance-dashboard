@@ -297,8 +297,18 @@ replacing then, though the tiles last far longer. Costs are mid-range 2026 price
 good for planning, not a quote. Elsewhere, edit `CATALOG` in
 [`equipment.py`](equipment.py).
 
-The data stays on the Pi in the gitignored `data/equipment.json` and is included
-in the nightly [backup](#backups).
+**Service history** records who serviced, repaired, replaced or inspected what,
+when, and the cost, with a total per year. Tap an item for its own history and when
+its maintenance tasks were last done (`TASKS` in `equipment.py` links the two).
+Logging a replacement resets the item's age.
+
+**Home facts** holds the small things: filter sizes, paint colours, where the water
+shuts off. Leave out alarm codes and passwords; anyone in the room can read it.
+
+Equipment and its history stay on the Pi in the gitignored `data/equipment.json`,
+which is included in the nightly [backup](#backups). Home facts are in the
+gitignored `data/home_facts.json` (see [`home_facts.py`](home_facts.py)); the
+backup does not include them.
 
 ---
 
@@ -351,7 +361,7 @@ and sunset, and the kiosk returns to Home after 5 minutes without a touch.
 
 Your live state is `data/tasks.json` (tasks + completion history),
 `data/family.json` (chores, shopping list, dinners) and `data/equipment.json`
-(what's in the house, its age and cost). All are gitignored — they
+(what's in the house, its cost and service history). All are gitignored — they
 never ride along with code pushes — so they need their own backup. `setup.sh`
 installs a **daily backup timer** (`home-dashboard-backup.timer`, 02:30, catches
 up after boot if the Pi was off) that runs [`deploy/backup.sh`](deploy/backup.sh):
@@ -632,7 +642,8 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 ├── app.py                       # Flask backend + JSON API
 ├── scheduler.py                 # all recurrence / due-date math
 ├── storage.py                   # atomic JSON load/save + first-run seeding
-├── equipment.py                 # Equipment app: lifespans, costs, the plan
+├── equipment.py                 # Equipment app: lifespans, costs, the plan, service history
+├── home_facts.py                # Home facts tab: filter sizes, shutoffs, paint
 ├── test_scheduler.py            # unit tests for the date logic
 ├── test_scheduler_seasons.py    # ... custom intervals, seasons, migration, task API
 ├── requirements.txt             # Flask
@@ -647,7 +658,8 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 │       ├── core.js              # kiosk shell: app bar, overlay, clock/health, theming
 │       ├── app-home-overview.js # Home — at-a-glance landing (clock + tiles)
 │       ├── app-home.js          # Tasks — the maintenance app (Due Soon / Upcoming / Log / Settings)
-│       ├── app-equipment.js     # Equipment — ages, lifespans, ten-year replacement plan
+│       ├── app-equipment.js     # Equipment — ten-year replacement plan, service history
+│       ├── home-facts.js        # ... and its Home facts tab
 │       ├── app-network.js       # Network — device presence + eero data usage
 │       └── app-template.js      # copy-me skeleton for a new app
 ├── deploy/
@@ -673,5 +685,6 @@ Shared globals from core.js (no import): `el`, `esc`, `toast`, `api`,
 | `PATCH` | `/api/tasks/<id>` | Edit `diy_status` / `priority` / `active` / `next_due`, or the schedule: `frequency` / `interval` / `days_of_week` / `months`. |
 | `GET` / `POST` | `/api/family` | Chores, shopping, dinners. `POST` runs one `action` (see `family.py`) and returns the new state. |
 | `GET` / `POST` | `/api/equipment` | Equipment and the ten-year plan. `POST` runs one `action` (see `equipment.py`) and returns the new state. |
+| `GET` / `POST` | `/api/home-facts` | Home facts. `POST` runs one `action` (see `home_facts.py`) and returns the new state. |
 | `POST` | `/api/tasks` | Add a task: `name`, `category`, and schedule fields as above. |
 | `GET` | `/api/history` | Completion log, newest first, with task names. |

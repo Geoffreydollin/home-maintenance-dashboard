@@ -1,4 +1,5 @@
-"""Tests for the Equipment app's state (equipment.py) and its API."""
+"""Tests for the Equipment app's state (equipment.py, home_facts.py) and its API."""
+import json
 import os
 import tempfile
 import unittest
@@ -7,6 +8,8 @@ from unittest import mock
 
 import app as webapp
 import equipment
+import home_facts
+import storage
 
 TODAY = date(2026, 12, 24)
 NEXT_YEAR = date(2027, 1, 1)
@@ -73,6 +76,64 @@ class Equipment(unittest.TestCase):
                 self.do("add", kinds=kinds)
         self.assertEqual(equipment.view(TODAY)["items"], [])
 
+    def log(self, item, month, work="Serviced", **fields):
+        return self.do("service_save", item=item, month=month, work=work, **fields)
+
+    def test_service_history(self):
+        ac = self.do("add", kinds=["ac"])["items"][0]["id"]
+        self.log(ac, "2024-05", who="Cool Air", cost=150)
+        self.log(None, "2026-12", "Repaired", note="Front door lock", who="Bob")
+        v = self.log(ac, "2026-12", "Repaired", note="New capacitor", who="Cool Air")
+        self.assertEqual([(s["month"], s["item_name"], s["note"]) for s in v["service"]],
+                         [("2026-12", "Air conditioner", "New capacitor"),
+                          ("2026-12", None, "Front door lock"), ("2024-05", "Air conditioner", "")])
+        self.assertEqual(v["helpers"], ["Cool Air", "Bob"])
+        self.assertIsNone(v["items"][0]["year"])
+        last = v["service"][0]["id"]
+        v = self.log(ac, "2026-11", "Repaired", id=last, cost=300)
+        self.assertEqual((len(v["service"]), v["service"][1]["cost"]), (3, 300))
+        self.assertEqual(len(self.do("service_remove", id=last)["service"]), 2)
+
+    def test_replacing_resets_the_age(self):
+        ac = self.item("AC", 2010)["items"][0]["id"]
+        self.assertEqual(self.log(ac, "2026-10", "Replaced")["items"][0]["due"], 2036)
+        self.assertEqual(self.log(ac, "2012-01", "Replaced")["items"][0]["year"], 2026)
+
+    def test_removed_item_keeps_history_and_can_come_back(self):
+        ac = self.item("AC", 2020)["items"][0]["id"]
+        self.item("Lamp", 2020)
+        lamp = [i["id"] for i in self.item("Fan", 2020)["items"] if i["name"] == "Lamp"][0]
+        self.log(ac, "2026-01")
+        self.do("remove", id=lamp)
+        v = self.do("remove", id=ac)
+        self.assertEqual(([i["name"] for i in v["items"]], v["total"]), (["Fan"], 1000))
+        self.assertEqual(v["service"][0]["item_name"], "AC")
+        with self.assertRaises(ValueError):       # no history, so gone for good
+            self.do("restore", id=lamp)
+        self.assertEqual([i["name"] for i in self.do("restore", id=ac)["items"]], ["AC", "Fan"])
+
+    def test_bad_service_is_refused(self):
+        ac = self.do("add", kinds=["ac"])["items"][0]["id"]
+        good = {"item": ac, "month": "2026-12", "work": "Serviced"}
+        for bad in ({"month": "2027-01"}, {"month": "2026-13"}, {"month": None}, {"work": "Blessed"},
+                    {"item": "nope"}, {"item": None}, {"cost": -5}, {"cost": "5"}, {"id": "nope"}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.do("service_save", **{**good, **bad})
+        self.assertEqual(equipment.view(TODAY)["service"], [])
+
+    def test_file_from_before_service_history(self):
+        storage._atomic_write(equipment.DATA_FILE, {"version": 1, "items": [
+            {"id": "a", "kind": "ac", "name": "AC", "year": 2020, "life": 9, "cost": 10000}]})
+        self.assertEqual(equipment.view(TODAY)["service"], [])
+        self.assertEqual(len(self.log("a", "2026-12")["service"]), 1)
+
+    def test_related_tasks_exist(self):
+        with open(storage.SEED_FILE, encoding="utf-8") as fh:
+            ids = {t["id"] for t in json.load(fh)}
+        for kind, tasks in equipment.TASKS.items():
+            self.assertIn(kind, equipment.CATALOG)
+            self.assertLessEqual(set(tasks), ids)
+
     def test_catalog_is_sane(self):
         for kind, (name, _, low, high, cost) in equipment.CATALOG.items():
             self.assertTrue(name and 1 <= low <= high <= 40 and 0 < cost < 50000, kind)
@@ -84,6 +145,34 @@ class Equipment(unittest.TestCase):
         self.assertEqual(len(client.get("/api/equipment").get_json()["items"]), 1)
         for bad in ({"action": "nope"}, [1], {"action": "remove", "id": "x"}, {"action": "add", "kinds": [[]]}):
             self.assertEqual(client.post("/api/equipment", json=bad).status_code, 400)
+
+
+class HomeFacts(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(home_facts, "DATA_FILE", os.path.join(folder.name, "f.json"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_save_edit_remove(self):
+        client = webapp.app.test_client()
+
+        def post(**body):
+            res = client.post("/api/home-facts", json=body)
+            return res.status_code, res.get_json()
+        self.assertIn("Water shutoff", client.get("/api/home-facts").get_json()["suggestions"])
+        post(action="save", name="Water shutoff", value="Left of the  garage")
+        v = post(action="save", name="AC filter size", value="20x25x1")[1]
+        self.assertEqual([(f["name"], f["value"]) for f in v["facts"]],
+                         [("AC filter size", "20x25x1"), ("Water shutoff", "Left of the garage")])
+        self.assertNotIn("Water shutoff", v["suggestions"])
+        first = v["facts"][0]["id"]
+        self.assertEqual(post(action="save", id=first, name="AC filter size", value="16x25x1")[1]["facts"][0]["value"], "16x25x1")
+        for bad in ({"action": "save", "name": "X"}, {"action": "save", "value": "X"},
+                    {"action": "remove", "id": "nope"}, {"action": "nope"}):
+            self.assertEqual(post(**bad)[0], 400)
+        self.assertEqual(len(post(action="remove", id=first)[1]["facts"]), 1)
 
 
 if __name__ == "__main__":

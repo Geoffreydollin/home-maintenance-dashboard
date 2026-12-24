@@ -14,7 +14,7 @@ const DATA = "data-v1";
 // page uses its failure to detect that the backend is down, and the network
 // list, which is polled every few seconds.
 const DATA_PATHS = ["/api/state", "/api/weather", "/api/photos", "/api/calendar",
-  "/api/family", "/api/equipment"];
+  "/api/family", "/api/equipment", "/api/home-facts"];
 const DATA_WRITE_MS = 10 * 60 * 1000;   // go easy on the SD card
 const lastWrite = {};
 

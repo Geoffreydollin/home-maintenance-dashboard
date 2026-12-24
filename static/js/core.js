@@ -84,6 +84,27 @@ function closeOverlay() {
   document.getElementById("overlay-card").innerHTML = "";
 }
 
+// A dialog with a title, a close button and form fields; `after(form)` wires it up.
+function openForm(title, body, after) {
+  openOverlay(`
+    <div class="detail-head"><h2 class="detail-title">${esc(title)}</h2>
+      <button class="btn close" aria-label="Close">&times;</button></div>
+    <div class="fam-form">${body}</div>`, (card) => {
+    card.scrollTop = 0;
+    card.querySelector(".btn.close").addEventListener("click", closeOverlay);
+    after(card.querySelector(".fam-form"));
+  });
+}
+// A row of chips (each with data-value) where tapping one selects it. Returns a
+// getter for the selected value.
+function pickOne(box, selected) {
+  const chips = [...box.children];
+  const paint = () => chips.forEach((c) => c.classList.toggle("on", c.dataset.value === selected));
+  chips.forEach((c) => c.addEventListener("click", () => { selected = c.dataset.value; paint(); }));
+  paint();
+  return () => selected;
+}
+
 /* ---- Polling helper (shared) ------------------------------------------- */
 // Call fn() now and every ms; returns a handle with .stop(). Apps use this for
 // their own timers and store the handle so unmount() can stop it cleanly.
@@ -355,9 +376,14 @@ function bootShell() {
   Shell.root = document.getElementById("app-root");
   try { themeOverride = localStorage.getItem(THEME_OVERRIDE_KEY) || null; } catch (e) { /* ignore */ }
   renderAppBar();
-  // Shared overlay: click the dimmed backdrop (not the card) to close.
-  document.getElementById("overlay").addEventListener("click", (e) => {
-    if (e.target.id === "overlay") closeOverlay();
+  // Shared overlay: tap the dimmed backdrop (not the card) to close. The tap has
+  // to start there too: focusing a field opens the keyboard, which moves the card
+  // out from under the finger, so that tap can end on the backdrop.
+  const overlay = document.getElementById("overlay");
+  let startedOn = null;
+  overlay.addEventListener("pointerdown", (e) => { startedOn = e.target; });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay && startedOn === overlay) closeOverlay();
   });
   tickClock();
   pollEvery(30 * 1000, tickClock);
