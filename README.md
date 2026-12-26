@@ -185,6 +185,12 @@ crontab -e
 0 7  * * * /home/pi/home-dashboard/deploy/display-power.sh on
 ```
 
+Some panels briefly drop their HDMI connection as they go to sleep, and cage then
+switches them back on a few seconds later. So `off` leaves a small background
+guard running that switches the panel straight off again, and `on` ends it. Each
+step is logged: `journalctl -t display-power`. To use the screen during the
+night, run `display-power.sh on`.
+
 That blanks the screen 23:00–07:00. The backend keeps running; only the display
 sleeps. Adjust the hours to taste. (Touch input does not wake it — the schedule
 is what turns it back on.)
